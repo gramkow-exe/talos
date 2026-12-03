@@ -208,6 +208,44 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
     const r = await exportVault(api, resolve(dir));
     console.log(`✓ ${r.notes} notas e ${r.attachments} anexos exportados para ${r.dir} (abra como vault no Obsidian)`);
   },
+  async backup([sub, ...args]) {
+    const b = await import('./backup.ts');
+    if (sub === 'list') {
+      for (const x of b.listBackups()) console.log(`• ${x.name}  [${x.label}]`);
+      console.log(`(${b.BACKUPS_DIR})`);
+      return;
+    }
+    if (sub === 'verify') {
+      const dir = resolve(args[0] ?? '');
+      const v = b.verifyBackup(dir);
+      if (!v.ok) throw new Error(`backup com problemas:\n  ${v.problems.join('\n  ')}`);
+      console.log(`✓ ${Object.keys(v.manifest.files).length} arquivos e ${Object.keys(v.manifest.tables).length} tabelas conferidos`);
+      return;
+    }
+    const { flags } = parseFlags(sub ? [sub, ...args] : args);
+    const r = b.createBackup({ label: flags.label || 'manual', outDir: flags.out ? resolve(flags.out) : undefined });
+    const v = b.verifyBackup(r.dir);
+    const diff = b.compareWithLive(r.dir);
+    console.log(`✓ backup em ${r.dir}`);
+    for (const [t, n] of Object.entries(r.tables)) console.log(`  ${t.padEnd(16)} ${n}`);
+    console.log(`  ${r.notes} notas em Markdown · ${r.files} arquivos com sha256`);
+    if (!v.ok) throw new Error(`verificação falhou:\n  ${v.problems.join('\n  ')}`);
+    if (Object.keys(diff).length) console.log('⚠ o banco mudou durante o backup:', diff);
+    else console.log('✓ contagens conferem com o banco vivo');
+  },
+  async restore([dir]) {
+    if (!dir) throw new Error('uso: talos restore <pasta-do-backup>');
+    const b = await import('./backup.ts');
+    const wasRunning = existsSync(LAUNCH_AGENT_PATH);
+    if (wasRunning) launchctl('bootout', `${domain}/${LAUNCH_AGENT_LABEL}`);
+    try {
+      const r = b.restoreBackup(resolve(dir));
+      console.log(`✓ restaurado de ${r.restored}`);
+      if (r.safety) console.log(`  (o banco anterior foi salvo em ${r.safety})`);
+    } finally {
+      if (wasRunning) { launchctl('bootstrap', domain, LAUNCH_AGENT_PATH); console.log((await waitHealthy()) ? '✓ talosd rodando' : '⚠ talosd não respondeu'); }
+    }
+  },
   help() {
     console.log(`talos — automações locais
 
@@ -220,6 +258,8 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
   talos tasks [today|overdue|upcoming|open|done|all]
   talos remind <texto> --at "sex 17h" [--repeat weekly]  |  talos reminders
   talos brain export <pasta>                            exporta como vault do Obsidian
+  talos backup [--label nome] [--out pasta] | backup list | backup verify <pasta>
+  talos restore <pasta-do-backup>                       restaura (salva o banco atual antes)
   talos doctor`);
   },
 };

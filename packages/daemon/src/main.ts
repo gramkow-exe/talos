@@ -14,6 +14,7 @@ import { detectIntegrations } from './integrations/index.ts';
 import { ChatService } from './chat.ts';
 import { BrainStore } from './brain/store.ts';
 import { ReminderService } from './brain/reminders.ts';
+import { autoBackupIfDue } from './backup.ts';
 
 async function main() {
   ensureDirs();
@@ -55,12 +56,21 @@ async function main() {
   engine.recoverOnBoot();
   triggers.start();
   reminders.start();
+  // Daily automatic backup (checked hourly; skips if one was taken in the last 20h).
+  const backupTick = () => {
+    try { const r = autoBackupIfDue(); if (r) log.info(`backup automático em ${r.dir}`, r.tables); }
+    catch (e) { log.error('backup automático falhou', e); }
+  };
+  setTimeout(backupTick, 60_000).unref();
+  const backupTimer = setInterval(backupTick, 3600_000);
+  backupTimer.unref();
   log.info('talosd pronto');
 
   const shutdown = (sig: string) => {
     log.info(`recebido ${sig}, encerrando`);
     triggers.stop();
     reminders.stop();
+    clearInterval(backupTimer);
     api.close();
     setTimeout(() => process.exit(0), 300).unref();
   };
