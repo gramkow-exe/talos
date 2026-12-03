@@ -1,0 +1,115 @@
+{
+  "id": "flow_fix",
+  "name": "Erro → Cursor propõe correção",
+  "description": "Webhook (ex.: Sentry) → Cursor Agent analisa em modo leitura → você aprova → Cursor aplica a correção.",
+  "kind": "flow",
+  "enabled": false,
+  "nodes": [
+    {
+      "id": "t",
+      "type": "trigger.webhook",
+      "name": "Webhook de erro",
+      "position": {
+        "x": 60,
+        "y": 200
+      },
+      "config": {
+        "respond": "immediate"
+      }
+    },
+    {
+      "id": "plan",
+      "type": "ai.cursor",
+      "name": "Analisar erro",
+      "position": {
+        "x": 340,
+        "y": 200
+      },
+      "config": {
+        "prompt": "Um erro ocorreu em produção:\n\n{{trigger.body}}\n\nEncontre a causa no repositório e proponha uma correção mínima. NÃO altere arquivos ainda; descreva o diff.",
+        "cwd": "~/Projetos/meu-repo"
+      }
+    },
+    {
+      "id": "ap",
+      "type": "human.approval",
+      "name": "Aprovar correção",
+      "position": {
+        "x": 640,
+        "y": 200
+      },
+      "config": {
+        "title": "Aplicar correção sugerida?",
+        "message": "{{input.text}}",
+        "expiresHours": 24,
+        "onExpire": "reject"
+      }
+    },
+    {
+      "id": "fix",
+      "type": "ai.cursor",
+      "name": "Aplicar correção",
+      "position": {
+        "x": 940,
+        "y": 120
+      },
+      "config": {
+        "prompt": "Aplique a correção que você propôs:\n\n{{steps.Analisar erro.text}}\n\nCrie uma branch fix/talos-{{run.id}} e faça commit.",
+        "cwd": "~/Projetos/meu-repo",
+        "force": true
+      }
+    },
+    {
+      "id": "done",
+      "type": "human.notify",
+      "name": "Avisar",
+      "position": {
+        "x": 1240,
+        "y": 120
+      },
+      "config": {
+        "title": "Correção aplicada",
+        "message": "{{input.text}}",
+        "sound": true
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_t_plan",
+      "from": "t",
+      "fromPort": "out",
+      "to": "plan"
+    },
+    {
+      "id": "e_plan_ap",
+      "from": "plan",
+      "fromPort": "out",
+      "to": "ap"
+    },
+    {
+      "id": "e_ap_fix",
+      "from": "ap",
+      "fromPort": "approved",
+      "to": "fix"
+    },
+    {
+      "id": "e_fix_done",
+      "from": "fix",
+      "fromPort": "out",
+      "to": "done"
+    }
+  ],
+  "settings": {
+    "concurrency": 1,
+    "timeoutSec": 900,
+    "retry": {
+      "max": 0,
+      "backoffSec": 10
+    },
+    "resumeOnBoot": true,
+    "notifyOn": "error"
+  },
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}

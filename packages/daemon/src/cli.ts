@@ -1,0 +1,238 @@
+// talos — command line for the daemon: service management, export/import, runs.
+import { writeFileSync, existsSync, unlinkSync, readFileSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import {
+  DAEMON_ROOT, LAUNCH_AGENT_LABEL, LAUNCH_AGENT_PATH, LOG_DIR, PORT, HOST, WORKSPACE_DIR, ensureDirs, getToken,
+} from './paths.ts';
+import { richPath } from './proc.ts';
+
+const uid = process.getuid?.() ?? 501;
+const domain = `gui/${uid}`;
+const base = `http://${HOST}:${PORT}`;
+
+async function api(method: string, path: string, body?: any) {
+  const res = await fetch(base + path, {
+    method, headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => { throw new Error(`daemon não está rodando em ${base}. Use: talos service install (ou talos start)`); });
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}
+
+function plist(): string {
+  const node = process.execPath;
+  const main = join(DAEMON_ROOT, 'src/main.ts');
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${LAUNCH_AGENT_LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${esc(node)}</string>
+    <string>--disable-warning=ExperimentalWarning</string>
+    <string>${esc(main)}</string>
+  </array>
+  <key>WorkingDirectory</key><string>${esc(DAEMON_ROOT)}</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>${esc(richPath())}</string>
+    <key>HOME</key><string>${esc(homedir())}</string>
+  </dict>
+  <key>StandardOutPath</key><string>${esc(join(LOG_DIR, 'daemon.log'))}</string>
+  <key>StandardErrorPath</key><string>${esc(join(LOG_DIR, 'daemon.log'))}</string>
+</dict>
+</plist>
+`;
+}
+
+function launchctl(...args: string[]) {
+  return spawnSync('/bin/launchctl', args, { encoding: 'utf8' });
+}
+
+async function waitHealthy(ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try { const r = await fetch(base + '/health'); if (r.ok) return true; } catch { /* retry */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
+const commands: Record<string, (args: string[]) => Promise<void> | void> = {
+  async start() { await import('./main.ts'); },
+
+  async 'service'([sub]) {
+    ensureDirs();
+    switch (sub) {
+      case 'install': {
+        mkdirSync(dirname(LAUNCH_AGENT_PATH), { recursive: true });
+        launchctl('bootout', `${domain}/${LAUNCH_AGENT_LABEL}`);
+        writeFileSync(LAUNCH_AGENT_PATH, plist());
+        const r = launchctl('bootstrap', domain, LAUNCH_AGENT_PATH);
+        if (r.status !== 0 && !/already/i.test(r.stderr)) throw new Error(`launchctl bootstrap: ${r.stderr}`);
+        launchctl('enable', `${domain}/${LAUNCH_AGENT_LABEL}`);
+        launchctl('kickstart', '-k', `${domain}/${LAUNCH_AGENT_LABEL}`);
+        console.log(`✓ LaunchAgent instalado: ${LAUNCH_AGENT_PATH}`);
+        console.log(`  Node: ${process.execPath}`);
+        console.log((await waitHealthy()) ? `✓ talosd rodando em ${base}` : `⚠ talosd não respondeu; veja ${join(LOG_DIR, 'daemon.log')}`);
+        return;
+      }
+      case 'uninstall':
+        launchctl('bootout', `${domain}/${LAUNCH_AGENT_LABEL}`);
+        if (existsSync(LAUNCH_AGENT_PATH)) unlinkSync(LAUNCH_AGENT_PATH);
+        console.log('✓ LaunchAgent removido');
+        return;
+      case 'restart':
+        launchctl('kickstart', '-k', `${domain}/${LAUNCH_AGENT_LABEL}`);
+        console.log((await waitHealthy()) ? '✓ reiniciado' : '⚠ não respondeu');
+        return;
+      case 'logs': {
+        const f = join(LOG_DIR, 'daemon.log');
+        spawnSync('/usr/bin/tail', ['-n', '100', '-f', f], { stdio: 'inherit' });
+        return;
+      }
+      case 'status':
+      default: {
+        const r = launchctl('print', `${domain}/${LAUNCH_AGENT_LABEL}`);
+        const installed = existsSync(LAUNCH_AGENT_PATH);
+        const state = r.stdout.match(/state = (\w+)/)?.[1] ?? 'não carregado';
+        const pid = r.stdout.match(/pid = (\d+)/)?.[1];
+        console.log(`LaunchAgent: ${installed ? 'instalado' : 'não instalado'} (${state}${pid ? `, pid ${pid}` : ''})`);
+        try { const h = await (await fetch(base + '/health')).json() as any; console.log(`API: ok v${h.version}, uptime ${h.uptimeSec}s`); }
+        catch { console.log('API: offline'); }
+      }
+    }
+  },
+
+  async export([dir]) {
+    const r = await api('POST', '/workspace/export', { dir: dir ? resolve(dir) : WORKSPACE_DIR });
+    console.log(`✓ exportado para ${r.dir}: ${r.flows} fluxos, ${r.skills} skills, ${r.integrations} integrações (sem segredos)`);
+  },
+  async import([dir]) {
+    const r = await api('POST', '/workspace/import', { dir: dir ? resolve(dir) : WORKSPACE_DIR });
+    console.log(`✓ importado de ${r.dir}: ${r.flows} fluxos, ${r.skills} skills, ${r.integrations} integrações`);
+  },
+  async flows() {
+    const flows = await api('GET', '/flows');
+    for (const f of flows) console.log(`${f.enabled ? '●' : '○'} ${f.id}  ${f.kind.padEnd(4)}  ${f.name}`);
+  },
+  async runs([flow]) {
+    const runs = await api('GET', `/runs?limit=20${flow ? `&flowId=${flow}` : ''}`);
+    for (const r of runs) console.log(`${r.createdAt.slice(0, 19)}  ${r.status.padEnd(9)}  ${r.flowName}${r.trigger?.catchUp ? '  (recuperada)' : ''}${r.error ? '  — ' + r.error : ''}`);
+  },
+  async run([idOrName, payload]) {
+    if (!idOrName) throw new Error('uso: talos run <id|nome> [json]');
+    const flows = await api('GET', '/flows');
+    const f = flows.find((x: any) => x.id === idOrName || x.name.toLowerCase() === idOrName.toLowerCase());
+    if (!f) throw new Error('fluxo não encontrado');
+    const run = await api('POST', `/flows/${f.id}/run`, { payload: payload ? JSON.parse(payload) : {} });
+    console.log(`▶ ${run.id} (${f.name})`);
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const r = await api('GET', `/runs/${run.id}`);
+      if (['success', 'error', 'cancelled'].includes(r.status)) {
+        for (const s of r.steps) console.log(`  ${s.status === 'success' ? '✓' : s.status === 'error' ? '✗' : '·'} ${s.nodeName}${s.error ? ' — ' + s.error : ''}`);
+        console.log(`${r.status === 'success' ? '✓' : '✗'} ${r.status}`);
+        if (r.output) console.log(JSON.stringify(r.output, null, 2).slice(0, 4000));
+        process.exitCode = r.status === 'success' ? 0 : 1;
+        return;
+      }
+    }
+  },
+  async doctor() {
+    const check = (label: string, ok: boolean, info = '') => console.log(`${ok ? '✓' : '✗'} ${label}${info ? ' — ' + info : ''}`);
+    check('Node >= 24', Number(process.versions.node.split('.')[0]) >= 24, process.version);
+    for (const bin of ['claude', 'cursor-agent', 'grok', 'swift']) {
+      const r = spawnSync('/usr/bin/which', [bin], { encoding: 'utf8', env: { ...process.env, PATH: richPath() } });
+      check(bin, r.status === 0, r.stdout.trim());
+    }
+    try { await import('playwright' as string); check('playwright', true); } catch { check('playwright (opcional)', false, 'npm run browser:setup'); }
+    await commands.service(['status']);
+  },
+  async note([sub, ...args]) {
+    if (sub === 'add' || sub === 'capture') {
+      const n = await api('POST', '/notes/capture', { text: args.join(' ') });
+      console.log(`✓ adicionado em ${n.title}`);
+    } else if (sub === 'new') {
+      const [title, ...body] = args;
+      const n = await api('POST', '/notes', { title, body: body.join(' ') || `# ${title}\n\n` });
+      console.log(`✓ nota criada: ${n.title} (${n.id})`);
+    } else if (sub === 'search') {
+      for (const n of await api('GET', `/notes?q=${encodeURIComponent(args.join(' '))}`)) console.log(`• ${n.title}  ${n.id}\n  ${(n.snippet || n.preview).replace(/[«»]/g, '')}`);
+    } else {
+      for (const n of await api('GET', '/notes')) console.log(`• ${n.title}${n.openTasks ? `  (${n.openTasks} abertas)` : ''}  ${n.id}`);
+    }
+  },
+  async task([sub, ...args]) {
+    if (sub === 'add') {
+      const { text, flags } = parseFlags(args);
+      const r = await api('POST', '/tasks', { text, when: flags.at, due: flags.due });
+      console.log(`✓ tarefa ${r.task.id} em ${r.note.title}${r.task.remindAt ? ` — lembrete ${new Date(r.task.remindAt).toLocaleString('pt-BR')}` : ''}`);
+    } else if (sub === 'done') {
+      const r = await api('POST', `/tasks/${args[0]}/toggle`, { done: true });
+      console.log(`✓ ${r.task?.text ?? args[0]} concluída`);
+    } else {
+      await commands.tasks([sub ?? 'today']);
+    }
+  },
+  async tasks([view = 'today']) {
+    const list = await api('GET', `/tasks?view=${view}`);
+    if (!list.length) return console.log('nada por aqui 🎉');
+    let note = '';
+    for (const t of list) {
+      if (t.noteTitle !== note) { note = t.noteTitle; console.log(`\n${note}`); }
+      console.log(`${'  '.repeat(t.depth + 1)}${t.done ? '☑' : '☐'} ${t.text}${t.remindAt ? `  ⏰ ${new Date(t.remindAt).toLocaleString('pt-BR')}` : ''}${t.due ? `  📅 ${t.due}` : ''}  ${t.id}`);
+    }
+  },
+  async remind(args) {
+    const { text, flags } = parseFlags(args);
+    if (!text || !flags.at) throw new Error('uso: talos remind "texto" --at "amanhã 9h" [--repeat daily|weekly|monthly]');
+    const r = await api('POST', '/reminders', { title: text, when: flags.at, repeat: flags.repeat });
+    console.log(`✓ lembrete para ${new Date(r.remindAt).toLocaleString('pt-BR')}${r.repeat ? ` (repete: ${r.repeat})` : ''}`);
+  },
+  async reminders() {
+    for (const r of await api('GET', '/reminders?status=active')) console.log(`• ${new Date(r.remindAt).toLocaleString('pt-BR')}  ${r.title}${r.repeat ? `  🔁 ${r.repeat}` : ''}  [${r.status}]`);
+  },
+  async brain([sub, dir]) {
+    if (sub !== 'export' || !dir) throw new Error('uso: talos brain export <pasta>');
+    const { exportVault } = await import('./brain/export.ts');
+    const r = await exportVault(api, resolve(dir));
+    console.log(`✓ ${r.notes} notas e ${r.attachments} anexos exportados para ${r.dir} (abra como vault no Obsidian)`);
+  },
+  help() {
+    console.log(`talos — automações locais
+
+  talos service install|uninstall|restart|status|logs   gerencia o daemon (launchd)
+  talos start                                          roda o daemon em primeiro plano
+  talos flows | runs [flowId] | run <id|nome> [json]
+  talos export [pasta] | import [pasta]                 workspace versionável (padrão: ${WORKSPACE_DIR})
+  talos note [add <texto> | new <título> [corpo] | search <termo>]   notas (add = captura na Inbox)
+  talos task add <texto> [--at "amanhã 9h"] [--due 2026-12-20] | done <id>
+  talos tasks [today|overdue|upcoming|open|done|all]
+  talos remind <texto> --at "sex 17h" [--repeat weekly]  |  talos reminders
+  talos brain export <pasta>                            exporta como vault do Obsidian
+  talos doctor`);
+  },
+};
+
+function parseFlags(args: string[]): { text: string; flags: Record<string, string> } {
+  const flags: Record<string, string> = {};
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].startsWith('--')) { flags[args[i].slice(2)] = args[i + 1] ?? ''; i++; } else words.push(args[i]);
+  }
+  return { text: words.join(' ').trim(), flags };
+}
+
+const [cmd = 'help', ...rest] = process.argv.slice(2);
+const fn = commands[cmd] ?? commands.help;
+Promise.resolve(fn(rest)).catch((e) => { console.error(`✗ ${e.message}`); process.exit(1); });

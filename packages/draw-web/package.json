@@ -1,0 +1,19 @@
+{
+  "name": "@talos/draw-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Editor de desenhos (Excalidraw, MIT) embutido no Talos.app via WKWebView, 100% offline.",
+  "scripts": {
+    "build": "vite build && node scripts/copy-fonts.mjs"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^8.0.0"
+  }
+}

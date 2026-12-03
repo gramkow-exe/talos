@@ -1,0 +1,100 @@
+{
+  "id": "flow_print",
+  "name": "Print de página",
+  "description": "Abre uma URL no Chrome (headless), extrai o título e mostra o screenshot. Requer: npm run browser:setup",
+  "kind": "flow",
+  "enabled": true,
+  "nodes": [
+    {
+      "id": "t",
+      "type": "trigger.manual",
+      "name": "Manual",
+      "position": {
+        "x": 60,
+        "y": 200
+      },
+      "config": {
+        "inputFields": [
+          {
+            "key": "url",
+            "label": "URL",
+            "type": "string",
+            "placeholder": "https://"
+          }
+        ]
+      }
+    },
+    {
+      "id": "b",
+      "type": "browser.steps",
+      "name": "Navegador",
+      "position": {
+        "x": 340,
+        "y": 200
+      },
+      "config": {
+        "browser": "chrome",
+        "headless": true,
+        "steps": [
+          {
+            "action": "goto",
+            "url": "{{trigger.url || \"https://example.com\"}}"
+          },
+          {
+            "action": "wait",
+            "ms": 1500
+          },
+          {
+            "action": "eval",
+            "script": "(() => { const m = (s) => document.querySelector(s)?.getAttribute('content')?.trim() || ''; const h1 = document.querySelector('h1')?.innerText?.trim() || ''; return { titulo: h1 || m('meta[property=\"og:title\"]') || document.title, descricao: m('meta[name=\"description\"]') || m('meta[property=\"og:description\"]'), site: m('meta[property=\"og:site_name\"]') || location.hostname, imagem: m('meta[property=\"og:image\"]') }; })()",
+            "as": "pagina"
+          },
+          {
+            "action": "screenshot",
+            "as": "print"
+          }
+        ]
+      }
+    },
+    {
+      "id": "r",
+      "type": "human.result",
+      "name": "Resultado",
+      "position": {
+        "x": 640,
+        "y": 200
+      },
+      "config": {
+        "title": "{{input.pagina.titulo || input.title}}",
+        "content": "**{{input.pagina.site}}** · [abrir página]({{input.url}})\n\n{{input.pagina.descricao}}",
+        "image": "{{input.print}}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_t_b",
+      "from": "t",
+      "fromPort": "out",
+      "to": "b"
+    },
+    {
+      "id": "e_b_r",
+      "from": "b",
+      "fromPort": "out",
+      "to": "r"
+    }
+  ],
+  "settings": {
+    "concurrency": 1,
+    "timeoutSec": 900,
+    "retry": {
+      "max": 0,
+      "backoffSec": 10
+    },
+    "resumeOnBoot": true,
+    "notifyOn": "error"
+  },
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}

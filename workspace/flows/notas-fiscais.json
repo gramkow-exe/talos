@@ -1,0 +1,119 @@
+{
+  "id": "flow_notas",
+  "name": "Notas fiscais → planilha",
+  "description": "Quando um PDF/XML de nota cair em Downloads, a IA extrai os dados e adiciona uma linha num CSV.",
+  "kind": "flow",
+  "enabled": false,
+  "nodes": [
+    {
+      "id": "t",
+      "type": "trigger.file",
+      "name": "Nova nota em Downloads",
+      "position": {
+        "x": 60,
+        "y": 200
+      },
+      "config": {
+        "path": "~/Downloads",
+        "pattern": "*.pdf,*.xml",
+        "events": "add",
+        "debounceMs": 3000
+      }
+    },
+    {
+      "id": "ai",
+      "type": "ai.claude",
+      "name": "Extrair dados",
+      "position": {
+        "x": 340,
+        "y": 200
+      },
+      "config": {
+        "skill": "skill_nf",
+        "prompt": "Leia o arquivo {{trigger.path}} e extraia os dados da nota fiscal.",
+        "allowedTools": "Read",
+        "permissionMode": "default",
+        "expectJson": true,
+        "maxTurns": 6
+      }
+    },
+    {
+      "id": "if",
+      "type": "logic.if",
+      "name": "É nota fiscal?",
+      "position": {
+        "x": 620,
+        "y": 200
+      },
+      "config": {
+        "condition": "input.json && input.json.eh_nota_fiscal === true"
+      }
+    },
+    {
+      "id": "csv",
+      "type": "system.file",
+      "name": "Adicionar ao CSV",
+      "position": {
+        "x": 900,
+        "y": 120
+      },
+      "config": {
+        "operation": "append",
+        "path": "~/Documents/Talos/notas-fiscais.csv",
+        "content": "{{input.json.data_emissao}};{{input.json.cnpj_emitente}};{{input.json.emitente}};{{input.json.numero}};{{input.json.valor_total}};{{trigger.name}}"
+      }
+    },
+    {
+      "id": "ok",
+      "type": "human.notify",
+      "name": "Avisar",
+      "position": {
+        "x": 1180,
+        "y": 120
+      },
+      "config": {
+        "title": "Nota registrada",
+        "message": "{{steps.Extrair dados.json.emitente}} — R$ {{steps.Extrair dados.json.valor_total}}",
+        "sound": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_t_ai",
+      "from": "t",
+      "fromPort": "out",
+      "to": "ai"
+    },
+    {
+      "id": "e_ai_if",
+      "from": "ai",
+      "fromPort": "out",
+      "to": "if"
+    },
+    {
+      "id": "e_if_csv",
+      "from": "if",
+      "fromPort": "true",
+      "to": "csv"
+    },
+    {
+      "id": "e_csv_ok",
+      "from": "csv",
+      "fromPort": "out",
+      "to": "ok"
+    }
+  ],
+  "settings": {
+    "concurrency": 1,
+    "timeoutSec": 900,
+    "retry": {
+      "max": 0,
+      "backoffSec": 10
+    },
+    "resumeOnBoot": true,
+    "notifyOn": "error"
+  },
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}

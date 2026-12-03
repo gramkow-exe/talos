@@ -1,0 +1,117 @@
+{
+  "id": "flow_briefing",
+  "name": "Briefing matinal",
+  "description": "Ao ligar o Mac (ou dias úteis 8h30) o Claude Code pesquisa e monta um briefing curto.",
+  "kind": "bot",
+  "enabled": false,
+  "nodes": [
+    {
+      "id": "boot",
+      "type": "trigger.system",
+      "name": "Mac ligou",
+      "position": {
+        "x": 60,
+        "y": 120
+      },
+      "config": {
+        "event": "startup",
+        "cooldownMin": 600
+      }
+    },
+    {
+      "id": "cron",
+      "type": "trigger.schedule",
+      "name": "Dias úteis 8h30",
+      "position": {
+        "x": 60,
+        "y": 300
+      },
+      "config": {
+        "cron": "30 8 * * 1-5",
+        "catchUp": "run_once",
+        "catchUpWindowHours": 4
+      }
+    },
+    {
+      "id": "ai",
+      "type": "ai.claude",
+      "name": "Agente",
+      "position": {
+        "x": 360,
+        "y": 210
+      },
+      "config": {
+        "skill": "skill_resumo",
+        "prompt": "Monte meu briefing de hoje ({{today}}): 3 manchetes de tecnologia/IA, 2 de economia no Brasil e o clima em São Paulo. Seja breve, com links.",
+        "allowedTools": "WebSearch,WebFetch",
+        "permissionMode": "default",
+        "maxTurns": 15
+      }
+    },
+    {
+      "id": "res",
+      "type": "human.result",
+      "name": "Resultado",
+      "position": {
+        "x": 660,
+        "y": 120
+      },
+      "config": {
+        "title": "Briefing de {{today}}",
+        "content": "{{input.text}}"
+      }
+    },
+    {
+      "id": "note",
+      "type": "human.notify",
+      "name": "Notificação",
+      "position": {
+        "x": 660,
+        "y": 300
+      },
+      "config": {
+        "title": "Briefing pronto",
+        "message": "{{input.text}}",
+        "sound": true
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_boot_ai",
+      "from": "boot",
+      "fromPort": "out",
+      "to": "ai"
+    },
+    {
+      "id": "e_cron_ai",
+      "from": "cron",
+      "fromPort": "out",
+      "to": "ai"
+    },
+    {
+      "id": "e_ai_res",
+      "from": "ai",
+      "fromPort": "out",
+      "to": "res"
+    },
+    {
+      "id": "e_ai_note",
+      "from": "ai",
+      "fromPort": "out",
+      "to": "note"
+    }
+  ],
+  "settings": {
+    "concurrency": 1,
+    "timeoutSec": 900,
+    "retry": {
+      "max": 0,
+      "backoffSec": 10
+    },
+    "resumeOnBoot": true,
+    "notifyOn": "error"
+  },
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}

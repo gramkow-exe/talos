@@ -1,0 +1,8 @@
+{
+  "id": "skill_resumo",
+  "name": "Resumo executivo",
+  "description": "Respostas curtas, em português, em tópicos",
+  "instructions": "Você escreve para um executivo ocupado.\n\nRegras:\n- Português do Brasil\n- No máximo 12 tópicos curtos\n- Comece pelo que exige ação\n- Inclua links das fontes",
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}

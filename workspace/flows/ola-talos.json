@@ -1,0 +1,142 @@
+{
+  "id": "flow_demo_ola",
+  "name": "Olá Talos (demo)",
+  "description": "Fluxo de demonstração sem custo: executa código, ramifica e mostra o resultado.",
+  "kind": "flow",
+  "enabled": true,
+  "nodes": [
+    {
+      "id": "t",
+      "type": "trigger.manual",
+      "name": "Manual",
+      "position": {
+        "x": 60,
+        "y": 200
+      },
+      "config": {
+        "inputFields": [
+          {
+            "key": "nome",
+            "label": "Seu nome",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "id": "code",
+      "type": "logic.code",
+      "name": "Montar saudação",
+      "position": {
+        "x": 340,
+        "y": 200
+      },
+      "config": {
+        "code": "const h = new Date().getHours();\nreturn { periodo: h < 12 ? 'manhã' : h < 18 ? 'tarde' : 'noite', nome: trigger.nome || 'você' };"
+      }
+    },
+    {
+      "id": "if",
+      "type": "logic.if",
+      "name": "É de manhã?",
+      "position": {
+        "x": 620,
+        "y": 200
+      },
+      "config": {
+        "condition": "input.periodo === 'manhã'"
+      }
+    },
+    {
+      "id": "cafe",
+      "type": "logic.set",
+      "name": "Bom dia",
+      "position": {
+        "x": 900,
+        "y": 110
+      },
+      "config": {
+        "values": {
+          "text": "☕ Bom dia, {{input.nome}}! O Talos está rodando em segundo plano."
+        }
+      }
+    },
+    {
+      "id": "oi",
+      "type": "logic.set",
+      "name": "Olá",
+      "position": {
+        "x": 900,
+        "y": 300
+      },
+      "config": {
+        "values": {
+          "text": "👋 Boa {{input.periodo}}, {{input.nome}}! O Talos está rodando em segundo plano."
+        }
+      }
+    },
+    {
+      "id": "res",
+      "type": "human.result",
+      "name": "Mostrar resultado",
+      "position": {
+        "x": 1180,
+        "y": 200
+      },
+      "config": {
+        "title": "Olá do Talos",
+        "content": "{{vars.text}}\n\nEste fluxo está em `workspace/flows` e foi importado automaticamente."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_t_code",
+      "from": "t",
+      "fromPort": "out",
+      "to": "code"
+    },
+    {
+      "id": "e_code_if",
+      "from": "code",
+      "fromPort": "out",
+      "to": "if"
+    },
+    {
+      "id": "e_if_cafe",
+      "from": "if",
+      "fromPort": "true",
+      "to": "cafe"
+    },
+    {
+      "id": "e_if_oi",
+      "from": "if",
+      "fromPort": "false",
+      "to": "oi"
+    },
+    {
+      "id": "e_cafe_res",
+      "from": "cafe",
+      "fromPort": "out",
+      "to": "res"
+    },
+    {
+      "id": "e_oi_res",
+      "from": "oi",
+      "fromPort": "out",
+      "to": "res"
+    }
+  ],
+  "settings": {
+    "concurrency": 1,
+    "timeoutSec": 900,
+    "retry": {
+      "max": 0,
+      "backoffSec": 10
+    },
+    "resumeOnBoot": true,
+    "notifyOn": "error"
+  },
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}

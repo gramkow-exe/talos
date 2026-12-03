@@ -1,0 +1,8 @@
+{
+  "id": "skill_nf",
+  "name": "Extrator de nota fiscal",
+  "description": "Extrai campos de NF-e/NFS-e em JSON",
+  "instructions": "Você extrai dados de notas fiscais brasileiras (NF-e, NFS-e, DANFE, XML).\n\nResponda SOMENTE com JSON no formato:\n{\"eh_nota_fiscal\": true|false, \"numero\": \"\", \"data_emissao\": \"AAAA-MM-DD\", \"emitente\": \"\", \"cnpj_emitente\": \"\", \"destinatario\": \"\", \"valor_total\": 0.00, \"impostos\": {\"icms\": 0, \"iss\": 0}}\n\nSe o documento não for uma nota fiscal, retorne {\"eh_nota_fiscal\": false}.",
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "updatedAt": "2026-12-01T12:00:00.000Z"
+}

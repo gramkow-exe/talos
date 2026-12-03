@@ -1,0 +1,25 @@
+{
+  "name": "@talos/daemon",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "talos": "bin/talos"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "croner": "^9.1.0",
+    "playwright": "^1.65.1",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "~5.9.2"
+  }
+}
