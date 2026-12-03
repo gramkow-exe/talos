@@ -4,14 +4,19 @@
   "version": "0.1.0",
   "description": "Bots, automações e fluxos locais para macOS",
   "type": "module",
-  "workspaces": ["packages/*"],
-  "engines": { "node": ">=24" },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "setup": "bash scripts/setup.sh",
     "dev": "npm run dev -w @talos/daemon",
     "start": "npm start -w @talos/daemon",
-    "test": "npm test -w @talos/daemon",
-    "typecheck": "npm run typecheck -w @talos/daemon",
+    "test": "npm test -w @talos/core && npm test -w @talos/daemon",
+    "typecheck": "npm run typecheck -w @talos/core && npm run typecheck -w @talos/daemon",
     "talos": "node packages/daemon/src/cli.ts",
     "mac:build": "bash scripts/build-mac.sh",
     "mac:open": "bash scripts/build-mac.sh && open build/Talos.app",

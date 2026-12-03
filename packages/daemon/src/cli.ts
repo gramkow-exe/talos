@@ -233,6 +233,26 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
     if (Object.keys(diff).length) console.log('⚠ o banco mudou durante o backup:', diff);
     else console.log('✓ contagens conferem com o banco vivo');
   },
+  async migrate([target, ...args]) {
+    if (target !== 'v2') throw new Error('uso: talos migrate v2 [--from <pasta-de-backup>] [--out talos-v2.db] [--force]');
+    const { flags } = parseFlags(args.flatMap((a) => (a === '--force' ? ['--force', '1'] : [a])));
+    const b = await import('./backup.ts');
+    const { migrateV1toV2 } = await import('./migrate/v1-to-v2.ts');
+    const { DATA_DIR } = await import('./paths.ts');
+    const fromDir = flags.from ? resolve(flags.from) : b.listBackups().filter((x) => x.label === 'pre-v2').pop()?.dir;
+    if (!fromDir) throw new Error('nenhum backup pre-v2 encontrado; rode: talos backup --label pre-v2');
+    const v = b.verifyBackup(fromDir);
+    if (!v.ok) throw new Error(`backup de origem com problemas:\n  ${v.problems.join('\n  ')}`);
+    const out = flags.out ? resolve(flags.out) : join(DATA_DIR, 'talos-v2.db');
+    try {
+      const r = migrateV1toV2(join(fromDir, 'talos.db'), out, { force: !!flags.force });
+      printMigration(r);
+      console.log(`✓ v2 gravado em ${r.dest} (o banco v1 não foi alterado)`);
+    } catch (e: any) {
+      if (e.report) printMigration(e.report);
+      throw e;
+    }
+  },
   async restore([dir]) {
     if (!dir) throw new Error('uso: talos restore <pasta-do-backup>');
     const b = await import('./backup.ts');
@@ -259,10 +279,23 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
   talos remind <texto> --at "sex 17h" [--repeat weekly]  |  talos reminders
   talos brain export <pasta>                            exporta como vault do Obsidian
   talos backup [--label nome] [--out pasta] | backup list | backup verify <pasta>
+  talos migrate v2 [--from <backup>] [--out <db>] [--force]  converte o v1 para o schema v2
   talos restore <pasta-do-backup>                       restaura (salva o banco atual antes)
   talos doctor`);
   },
 };
+
+function printMigration(r: any) {
+  console.log(`origem: ${r.source}`);
+  console.log('tabela            v1 → v2');
+  for (const [t, c] of Object.entries<any>(r.counts)) if (c.v2 || c.v1) console.log(`  ${t.padEnd(16)} ${String(c.v1 ?? '-').padStart(4)} → ${c.v2}`);
+  console.log('listas:'); for (const l of r.mapping.lists) console.log(`  • ${l.name} (${l.tasks} tarefas)`);
+  console.log('notas:'); for (const n of r.mapping.notes) console.log(`  • ${n.title}${n.folder ? ` [${n.folder}]` : ''} — ${n.blocks} blocos`);
+  console.log('agentes:'); for (const a of r.mapping.agents) console.log(`  • ${a.name}`);
+  console.log('fluxos:'); for (const f of r.mapping.flows) console.log(`  • ${f.name}`);
+  console.log(`prompts: ${r.mapping.prompts}`);
+  if (r.warnings.length) { console.log('avisos:'); for (const w of r.warnings) console.log(`  ⚠ ${w}`); }
+}
 
 function parseFlags(args: string[]): { text: string; flags: Record<string, string> } {
   const flags: Record<string, string> = {};
