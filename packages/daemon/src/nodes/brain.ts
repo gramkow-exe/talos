@@ -1,6 +1,6 @@
 import type { NodeDef } from './types.ts';
 import { COMMON_FIELDS } from './types.ts';
-import type { BrainStore } from '../brain/store.ts';
+import type { NoteReader } from './types.ts';
 
 const ddmm = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 
@@ -42,7 +42,7 @@ export function extractSection(body: string, name: string): string | null {
 }
 
 /** Reads a note (optionally one section) by title. `null` text = note/section not found. */
-export function readNote(brain: BrainStore, title: string, sectionRaw = ''): { text: string | null; title: string; section: string; id?: string; why?: string } {
+export function readNote(brain: NoteReader, title: string, sectionRaw = ''): { text: string | null; title: string; section: string; id?: string; why?: string } {
   const note = brain.findNoteByTitle(title.trim());
   const section = sectionRaw.trim() ? resolveSectionName(sectionRaw) : '';
   if (!note) return { text: null, title, section, why: `Nota "${title}" não encontrada` };
@@ -55,7 +55,7 @@ export function readNote(brain: BrainStore, title: string, sectionRaw = ''): { t
  * "Notas de contexto" of the AI nodes: one note per line, "Título" or "Título > seção" (seção: ontem, hoje, 01/12…).
  * Returns the block appended to the prompt ('' when nothing was found).
  */
-export function noteContext(brain: BrainStore | undefined, spec: unknown, log: (s: string) => void): string {
+export function noteContext(brain: NoteReader | undefined, spec: unknown, log: (s: string) => void): string {
   const lines = String(spec ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return '';
   if (!brain) { log('Segundo cérebro indisponível — notas de contexto ignoradas'); return ''; }

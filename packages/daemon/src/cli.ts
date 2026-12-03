@@ -253,6 +253,55 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
       throw e;
     }
   },
+  async cutover([target, ...args]) {
+    const { DB_V2_PATH, SCHEMA_MARKER, activeSchema } = await import('./paths.ts');
+    const force = args.includes('--force');
+    const wasRunning = existsSync(LAUNCH_AGENT_PATH);
+    const stop = () => { if (wasRunning) launchctl('bootout', `${domain}/${LAUNCH_AGENT_LABEL}`); };
+    const start = async () => { if (wasRunning) { launchctl('bootstrap', domain, LAUNCH_AGENT_PATH); console.log((await waitHealthy()) ? '✓ talosd rodando' : '⚠ talosd não respondeu'); } };
+    if (target === 'v1') {
+      if (activeSchema() === 1) { console.log('já está no v1'); return; }
+      stop(); writeFileSync(SCHEMA_MARKER, '1');
+      console.log('✓ voltou para o banco v1 (o que foi feito no v2 continua em talos-v2.db, mas não aparece no v1)');
+      await start(); return;
+    }
+    if (target !== 'v2') throw new Error('uso: talos cutover v2 [--force] | talos cutover v1');
+    if (activeSchema() === 2) { console.log('já está no v2'); return; }
+    if (existsSync(DB_V2_PATH) && existsSync(SCHEMA_MARKER) && !force) {
+      throw new Error(`${DB_V2_PATH} já existe de uma troca anterior e pode ter dados novos. Faça backup dele e use --force para recriar a partir do v1.`);
+    }
+    const b = await import('./backup.ts');
+    const { migrateV1toV2 } = await import('./migrate/v1-to-v2.ts');
+    stop();
+    try {
+      // Migrate from a fresh backup taken now (not the old snapshot), with the daemon stopped.
+      const bk = b.createBackup({ label: 'pre-cutover' });
+      console.log(`✓ backup do v1 em ${bk.dir}`);
+      const r = migrateV1toV2(join(bk.dir, 'talos.db'), DB_V2_PATH, { force: true });
+      printMigration(r);
+      writeFileSync(SCHEMA_MARKER, '2');
+      console.log(`✓ daemon agora usa ${DB_V2_PATH} (para voltar: talos cutover v1)`);
+    } finally { await start(); }
+  },
+  async pair() {
+    const r = await api('POST', '/v2/devices/pair');
+    console.log(`Código de pareamento: ${r.code}  (válido até ${new Date(r.expiresAt).toLocaleTimeString('pt-BR')})`);
+    console.log('Endereços do Mac:'); for (const u of r.urls) console.log(`  ${u}`);
+    if (!r.urls.length) console.log('  (nenhum: instale o Tailscale ou ative a rede local com `talos remote lan on`)');
+    console.log(`Link: ${r.link}`);
+  },
+  async devices([sub, id]) {
+    if (sub === 'revoke' && id) { await api('DELETE', `/v2/devices/${id}`); console.log('✓ revogado'); return; }
+    for (const d of await api('GET', '/v2/devices')) console.log(`• ${d.name} (${d.platform ?? '?'}) ${d.id}  visto ${d.last_seen_at ? new Date(d.last_seen_at).toLocaleString('pt-BR') : 'nunca'}${d.revoked_at ? '  [revogado]' : ''}`);
+  },
+  async remote([sub, val]) {
+    if (sub === 'lan') { const r = await api('PUT', '/v2/remote', { lan: val === 'on' }); console.log(`rede local: ${r.lan ? 'ligada' : 'desligada'} (reinicie o daemon para o Bonjour)`); return; }
+    if (sub === 'serve') { const r = await api('POST', '/v2/remote/tailscale-serve'); console.log(`✓ ${r.url}`); return; }
+    const r = await api('GET', '/v2/remote');
+    console.log(`porta ${r.port} · rede local ${r.lan ? 'ligada' : 'desligada'}`);
+    console.log(`Tailscale: ${r.tailscale.installed ? (r.tailscale.running ? `ativo (${r.tailscale.dnsName ?? r.tailscale.ips.join(', ')})` : 'instalado, desconectado') : 'não instalado'}${r.tailscale.serve ? ` · HTTPS ${r.tailscale.serve}` : ''}`);
+    for (const u of r.urls) console.log(`  ${u}`);
+  },
   async restore([dir]) {
     if (!dir) throw new Error('uso: talos restore <pasta-do-backup>');
     const b = await import('./backup.ts');
@@ -280,6 +329,9 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
   talos brain export <pasta>                            exporta como vault do Obsidian
   talos backup [--label nome] [--out pasta] | backup list | backup verify <pasta>
   talos migrate v2 [--from <backup>] [--out <db>] [--force]  converte o v1 para o schema v2
+  talos cutover v2 | v1                                  troca o daemon para o banco v2 (backup + migração) ou volta
+  talos pair | devices [revoke <id>]                     pareia um celular / lista aparelhos
+  talos remote [lan on|off | serve]                      acesso dos aparelhos (Tailscale / rede local)
   talos restore <pasta-do-backup>                       restaura (salva o banco atual antes)
   talos doctor`);
   },

@@ -5,3 +5,6 @@ export * from './schema.ts';
 export * from './blocks.ts';
 export * from './recurrence.ts';
 export * from './agents.ts';
+export * from './rrule.ts';
+export * from './domain.ts';
+export * from './dates.ts';

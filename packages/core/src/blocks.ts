@@ -140,3 +140,43 @@ export function markdownToBlocks(md: string, opts: ConvertOptions = {}): { block
 export function blocksToText(blocks: Pick<Block, 'type' | 'content'>[]): string {
   return blocks.map((b) => (typeof b.content.text === 'string' ? b.content.text : '')).filter(Boolean).join('\n');
 }
+
+/** Block tree → Markdown (notes export, AI context, `brain.note` node). */
+export function blocksToMarkdown(blocks: Block[], resolveTask?: (id: string) => { title: string; done: boolean } | null): string {
+  const kids = new Map<string | null, Block[]>();
+  for (const b of blocks) { const a = kids.get(b.parentId) ?? []; a.push(b); kids.set(b.parentId, a); }
+  for (const a of kids.values()) a.sort((x, y) => (x.ord < y.ord ? -1 : x.ord > y.ord ? 1 : 0));
+  const out: string[] = [];
+  const group = (t: BlockType) => (t === 'bullet' || t === 'numbered' || t === 'task' ? 'list' : t === 'paragraph' ? 'para' : t);
+  let prevTop: string | null = null;
+  const walk = (parent: string | null, depth: number) => {
+    let n = 0;
+    for (const b of kids.get(parent) ?? []) {
+      const pad = '  '.repeat(depth);
+      const text = String(b.content.text ?? '');
+      if (depth === 0) {
+        const g = group(b.type);
+        if (prevTop !== null && (g !== prevTop || g === 'para' || g === 'heading')) out.push('');
+        prevTop = g;
+      }
+      switch (b.type) {
+        case 'heading': out.push(`${'#'.repeat(Number(b.content.level) || 1)} ${text}`); break;
+        case 'bullet': out.push(`${pad}- ${text.replace(/\n/g, `\n${pad}  `)}`); break;
+        case 'numbered': out.push(`${pad}${++n}. ${text}`); break;
+        case 'task': {
+          const t = b.refId && resolveTask ? resolveTask(b.refId) : null;
+          out.push(`${pad}- [${t?.done || b.content.checked ? 'x' : ' '}] ${t?.title ?? text}`);
+          break;
+        }
+        case 'quote': out.push(...text.split('\n').map((l) => `> ${l}`)); break;
+        case 'code': out.push('```' + (b.content.lang ?? ''), text, '```'); break;
+        case 'divider': out.push('---'); break;
+        case 'image': out.push(`![${b.content.alt ?? ''}](${b.refId ? `attachment:${b.refId}` : b.content.src ?? ''})`); break;
+        default: if (text) out.push(`${pad}${text}`);
+      }
+      walk(b.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out.join('\n').trim() + '\n';
+}

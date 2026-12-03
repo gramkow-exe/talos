@@ -11,6 +11,8 @@ import { parseTasks } from '../brain/markdown.ts';
 
 const INBOX_LIST_ID = 'list_inbox';
 const TASK_GROUPS_FOLDER = 'Tarefas';
+/** ntfy topic v1 used when none was configured (brain/reminders.ts DEFAULT_NTFY). */
+const LEGACY_NTFY_TOPIC = 'gramkow-exe';
 
 export interface MigrationReport {
   source: string;
@@ -290,6 +292,8 @@ export function migrateV1toV2(srcPath: string, destPath: string, opts: { force?:
     // ── Mac-only tables ───────────────────────────────────────────────────────
     for (const i of has('integrations') ? all('SELECT * FROM integrations') : []) raw('integrations', i);
     for (const s of has('settings') ? all('SELECT * FROM settings') : []) raw('settings', s);
+    // v1 pushed reminders to a built-in ntfy topic when none was configured; keep it so phones subscribed to it still ring.
+    if (!dst.prepare(`SELECT 1 FROM settings WHERE key = 'ntfy'`).get()) raw('settings', { key: 'ntfy', value: JSON.stringify({ enabled: true, server: 'https://ntfy.sh', topic: LEGACY_NTFY_TOPIC, priority: 4 }) });
     for (const t of has('trigger_state') ? all('SELECT * FROM trigger_state') : []) {
       const { flow_id, ...rest } = t; raw('trigger_state', { source_id: flow_id, ...rest });
     }

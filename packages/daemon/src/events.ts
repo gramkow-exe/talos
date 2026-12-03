@@ -15,6 +15,8 @@ export type TalosEvent =
   | { type: 'chat.updated'; chat: any }
   | { type: 'chat.deleted' | 'chat.reset'; chatId: string }
   | { type: 'chat.message'; chatId: string; message: any }
+  | { type: 'data.changed'; table: string; ids: string[]; seq: number }
+  | { type: 'devices.changed' }
   | { type: 'chat.delta'; chatId: string; messageId: string; text: string; tools: any[] };
 
 class Bus extends EventEmitter {

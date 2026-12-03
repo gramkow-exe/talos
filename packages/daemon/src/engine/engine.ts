@@ -11,7 +11,7 @@ import type { HumanRequest, NodeServices } from '../nodes/types.ts';
 import type { Approval, ApprovalKind, Flow, FlowEdge, FlowNode, Run, RunStep, TriggerInfo } from '../types.ts';
 import { loadIntegration } from '../integrations/index.ts';
 import { awakeTimeout, keepAwake } from '../power.ts';
-import type { BrainStore } from '../brain/store.ts';
+import type { NoteReader } from '../nodes/types.ts';
 
 interface Frame {
   iterPath: string;
@@ -45,7 +45,7 @@ export class Engine {
 
   private store: Store;
   /** Second brain, for the brain.* nodes (set by main.ts). */
-  brain?: BrainStore;
+  brain?: NoteReader;
   constructor(store: Store) { this.store = store; }
 
   // ------------------------------------------------------------------ public API

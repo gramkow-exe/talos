@@ -6,12 +6,16 @@ import {
 } from 'node:fs';
 import { join, relative, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
-import { DATA_DIR, DB_PATH } from './paths.ts';
+import { DATA_DIR, DB_PATH, DB_V2_PATH, SCHEMA_MARKER, activeDbPath } from './paths.ts';
 import { Store } from './store.ts';
 import { exportToDir } from './exporter.ts';
+import { DataRepo } from './v2/repo.ts';
+import { StoreV2 } from './v2/store.ts';
+import { BrainV2 } from './v2/brain.ts';
 
 export const BACKUPS_DIR = process.env.TALOS_BACKUPS_DIR || join(DATA_DIR, 'backups');
-const FILE_DIRS = ['attachments', 'artifacts', 'chats'];
+const FILE_DIRS = ['attachments', 'artifacts', 'chats', 'files'];
+const isV2Db = (db: DatabaseSync) => !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='_schema'`).get();
 
 export interface BackupManifest {
   talosBackup: 1;
@@ -19,6 +23,8 @@ export interface BackupManifest {
   createdAt: string;
   source: { db: string; dataDir: string };
   schemaVersion: number | null;
+  /** 1 = legacy schema, 2 = @talos/core schema */
+  schema?: 1 | 2;
   tables: Record<string, number>;
   files: Record<string, { size: number; sha256: string }>;
 }
@@ -50,6 +56,7 @@ function userTables(db: DatabaseSync): string[] {
 function writeMarkdown(db: DatabaseSync, dir: string) {
   const has = db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='notes'`).get();
   if (!has) return 0;
+  if (isV2Db(db)) return writeMarkdownV2(db, dir);
   const rows = db.prepare('SELECT * FROM notes ORDER BY created_at').all() as any[];
   const used = new Set<string>();
   for (const n of rows) {
@@ -72,8 +79,39 @@ function writeMarkdown(db: DatabaseSync, dir: string) {
   return rows.length;
 }
 
+function writeMarkdownV2(db: DatabaseSync, dir: string) {
+  const brain = new BrainV2(new DataRepo(db));
+  const folders = new Map<string, { name: string; parent: string | null }>();
+  for (const f of db.prepare('SELECT id, name, parent_id FROM folders WHERE deleted_at IS NULL').all() as any[]) folders.set(f.id, { name: f.name, parent: f.parent_id });
+  const pathOf = (id: string | null): string[] => { const f = id ? folders.get(id) : null; return f ? [...pathOf(f.parent), safe(f.name)] : []; };
+  const used = new Set<string>();
+  const rows = db.prepare('SELECT * FROM notes WHERE deleted_at IS NULL ORDER BY created_at').all() as any[];
+  for (const n of rows) {
+    const folder = join(dir, ...pathOf(n.folder_id));
+    mkdirSync(folder, { recursive: true });
+    const ext = n.kind === 'drawing' ? '.excalidraw' : '.md';
+    let base = safe(n.title);
+    for (let i = 2; used.has(join(folder, base + ext).toLowerCase()); i++) base = `${safe(n.title)} ${i}`;
+    used.add(join(folder, base + ext).toLowerCase());
+    if (n.kind === 'drawing') { writeFileSync(join(folder, base + ext), n.drawing || '{}'); continue; }
+    const fm = ['---', `id: ${n.id}`, `created: ${n.created_at}`, ...(n.pinned ? ['pinned: true'] : []), ...(n.archived ? ['archived: true'] : []), '---', ''];
+    writeFileSync(join(folder, base + ext), fm.join('\n') + brain.noteMarkdown(n.id));
+  }
+  // Task lists as Markdown checklists too, so a backup is readable without Talos.
+  const lists = db.prepare('SELECT id, name FROM lists WHERE deleted_at IS NULL ORDER BY ord').all() as any[];
+  if (lists.length) {
+    mkdirSync(join(dir, '_Listas'), { recursive: true });
+    for (const l of lists) {
+      const tasks = db.prepare('SELECT title, status, due_date, parent_id, id FROM tasks WHERE list_id = ? AND deleted_at IS NULL ORDER BY ord').all(l.id) as any[];
+      const depth = (t: any): number => { const p = tasks.find((x) => x.id === t.parent_id); return p ? depth(p) + 1 : 0; };
+      writeFileSync(join(dir, '_Listas', safe(l.name) + '.md'), `# ${l.name}\n\n` + tasks.map((t) => `${'  '.repeat(depth(t))}- [${t.status === 'done' ? 'x' : ' '}] ${t.title}${t.due_date ? ` 📅 ${t.due_date}` : ''}`).join('\n') + '\n');
+    }
+  }
+  return rows.length;
+}
+
 export function createBackup(opts: { label?: string; dbPath?: string; dataDir?: string; outDir?: string } = {}) {
-  const dbPath = opts.dbPath ?? DB_PATH;
+  const dbPath = opts.dbPath ?? activeDbPath();
   const dataDir = opts.dataDir ?? DATA_DIR;
   const label = (opts.label ?? 'manual').replace(/[^a-zA-Z0-9_-]+/g, '-');
   if (!existsSync(dbPath)) throw new Error(`banco não encontrado: ${dbPath}`);
@@ -98,14 +136,19 @@ export function createBackup(opts: { label?: string; dbPath?: string; dataDir?: 
     writeFileSync(join(dest, 'json', `${t}.json`), JSON.stringify(rows, null, 2) + '\n');
   }
   let schemaVersion: number | null = null;
-  try { schemaVersion = (db.prepare('SELECT MAX(version) AS v FROM _migrations').get() as any)?.v ?? null; } catch { /* none */ }
+  const schema: 1 | 2 = isV2Db(db) ? 2 : 1;
+  try {
+    schemaVersion = schema === 2
+      ? (db.prepare(`SELECT version AS v FROM _schema WHERE name = 'core'`).get() as any)?.v ?? null
+      : (db.prepare('SELECT MAX(version) AS v FROM _migrations').get() as any)?.v ?? null;
+  } catch { /* none */ }
   const notes = writeMarkdown(db, join(dest, 'notes'));
   db.close();
 
   // 3. Workspace (flows/skills/integrations without secrets), from the copy.
   try {
     const wdb = new DatabaseSync(dbCopy, { readOnly: true });
-    exportToDir(new Store(wdb), join(dest, 'workspace'));
+    exportToDir(schema === 2 ? new StoreV2(wdb, new DataRepo(wdb)) : new Store(wdb), join(dest, 'workspace'));
     wdb.close();
   } catch (e: any) {
     writeFileSync(join(dest, 'workspace-error.txt'), String(e?.stack ?? e));
@@ -122,7 +165,7 @@ export function createBackup(opts: { label?: string; dbPath?: string; dataDir?: 
   for (const p of walk(dest)) files[relative(dest, p)] = { size: statSync(p).size, sha256: sha256(p) };
   const manifest: BackupManifest = {
     talosBackup: 1, label, createdAt: new Date().toISOString(),
-    source: { db: dbPath, dataDir }, schemaVersion, tables, files,
+    source: { db: dbPath, dataDir }, schemaVersion, schema, tables, files,
   };
   writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   writeFileSync(join(dest, 'README.txt'), [
@@ -158,7 +201,7 @@ export function verifyBackup(dir: string) {
 }
 
 /** Compare a backup's row counts with a live DB (used right after taking it). */
-export function compareWithLive(dir: string, dbPath = DB_PATH) {
+export function compareWithLive(dir: string, dbPath = activeDbPath()) {
   const m: BackupManifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
   const db = new DatabaseSync(dbPath, { readOnly: true });
   const diff: Record<string, { backup: number; live: number }> = {};
@@ -215,9 +258,10 @@ export function autoBackupIfDue() {
  * The daemon must be stopped (the CLI does this).
  */
 export function restoreBackup(dir: string, opts: { dbPath?: string; dataDir?: string } = {}) {
-  const dbPath = opts.dbPath ?? DB_PATH, dataDir = opts.dataDir ?? DATA_DIR;
   const v = verifyBackup(dir);
   if (!v.ok) throw new Error(`backup inválido:\n  ${v.problems.join('\n  ')}`);
+  const schema = v.manifest.schema ?? 1;
+  const dbPath = opts.dbPath ?? (schema === 2 ? DB_V2_PATH : DB_PATH), dataDir = opts.dataDir ?? DATA_DIR;
   let safety: string | null = null;
   if (existsSync(dbPath)) safety = createBackup({ label: 'pre-restore', dbPath, dataDir }).dir;
   mkdirSync(dirname(dbPath), { recursive: true });
@@ -227,5 +271,7 @@ export function restoreBackup(dir: string, opts: { dbPath?: string; dataDir?: st
     const src = join(dir, 'files', d);
     if (existsSync(src)) cpSync(src, join(dataDir, d), { recursive: true });
   }
-  return { restored: dir, safety };
+  // The daemon must run on the schema that was restored.
+  if (!opts.dbPath) writeFileSync(SCHEMA_MARKER, String(schema));
+  return { restored: dir, safety, schema };
 }

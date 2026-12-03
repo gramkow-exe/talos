@@ -1,6 +1,5 @@
 import type { Approval, ApprovalKind, Config, FieldDef, Flow, FlowNode, Integration, NodeCategory, Run, Skill } from '../types.ts';
 import type { TemplateScope } from '../template.ts';
-import type { BrainStore } from '../brain/store.ts';
 
 export interface HumanRequest {
   title: string;
@@ -16,7 +15,7 @@ export interface NodeServices {
   integration(id: string | undefined, expectedTypes?: string[]): Promise<{ integration: Integration; secrets: Record<string, string> }>;
   skill(id: string | undefined): Skill | null;
   artifactPath(name: string): string;
-  brain?: BrainStore;
+  brain?: NoteReader;
 }
 
 export interface NodeContext {
@@ -59,3 +58,6 @@ export const COMMON_FIELDS: FieldDef[] = [
   { key: 'retryMax', label: 'Tentativas extras', type: 'number', help: 'Vazio = padrão do fluxo' },
   { key: 'continueOnError', label: 'Continuar em caso de erro', type: 'boolean', default: false },
 ];
+
+/** What brain.* nodes and AI "notas de contexto" need from the notes store (v1 BrainStore or v2 BrainV2). */
+export interface NoteReader { findNoteByTitle(title: string): { id: string; title: string; body: string } | null }

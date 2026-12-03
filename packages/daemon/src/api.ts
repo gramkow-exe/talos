@@ -18,9 +18,14 @@ import type { ChatService } from './chat.ts';
 import type { BrainStore } from './brain/store.ts';
 import type { ReminderService } from './brain/reminders.ts';
 import { registerBrainRoutes } from './brain/routes.ts';
+import type { Devices, Device } from './v2/devices.ts';
 
-type Handler = (ctx: { req: IncomingMessage; params: Record<string, string>; query: URLSearchParams; body: any }) => Promise<any> | any;
-interface Route { method: string; pattern: RegExp; keys: string[]; handler: Handler; public?: boolean }
+export type Handler = (ctx: { req: IncomingMessage; res: ServerResponse; params: Record<string, string>; query: URLSearchParams; body: any; device: Device | null }) => Promise<any> | any;
+/** remote: also served to paired devices on the remote listener. raw: the handler reads the request body itself. */
+export interface RouteOpts { public?: boolean; remote?: boolean; raw?: boolean }
+interface Route extends RouteOpts { method: string; pattern: RegExp; keys: string[]; handler: Handler }
+type Mode = 'local' | 'lan' | 'remote';
+export interface V2Context { devices: Devices; register: (add: (method: string, path: string, handler: Handler, opts?: RouteOpts) => void) => void; remoteAllowed: (addr: string | undefined) => boolean; remotePort: number }
 
 export class HttpError extends Error {
   status: number;
@@ -38,31 +43,50 @@ export class Api {
   private lanLimiter = new RateLimiter(120, 60_000);
   private lanName = lanHostname();
   private wss = new WebSocketServer({ noServer: true });
+  /** Remote listener for paired phones (Tailscale / optional LAN); only routes marked `remote`. */
+  private remoteServer: ReturnType<typeof createServer> | null = null;
+  private remoteLimiter = new RateLimiter(600, 60_000);
+  private pairLimiter = new RateLimiter(10, 60_000);
+  private v2: V2Context | null = null;
 
   private store: Store; private engine: Engine; private triggers: TriggerManager; private token: string; private chats: ChatService;
 
-  constructor(store: Store, engine: Engine, triggers: TriggerManager, token: string, chats: ChatService, brain?: { store: BrainStore; reminders: ReminderService }) {
+  private remoteClients = new Set<WebSocket>();
+
+  constructor(store: Store, engine: Engine, triggers: TriggerManager, token: string, chats: ChatService, brain?: { store: BrainStore; reminders: ReminderService } | null, v2?: V2Context) {
     this.store = store; this.engine = engine; this.triggers = triggers; this.token = token; this.chats = chats;
     this.registerRoutes();
     if (brain) registerBrainRoutes((m, p, h) => this.add(m, p, h), brain.store, store, brain.reminders);
-    this.server.on('upgrade', (req, socket, head) => {
-      const url = new URL(req.url ?? '/', 'http://x');
-      if (url.pathname !== '/events' || !this.checkToken(url.searchParams.get('token') ?? bearer(req))) {
-        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return;
-      }
-      this.wss.handleUpgrade(req, socket, head, (ws) => {
-        this.clients.add(ws);
-        ws.on('close', () => this.clients.delete(ws));
-        ws.on('error', () => this.clients.delete(ws));
-        ws.send(JSON.stringify({ type: 'hello', version: VERSION }));
-      });
-    });
+    if (v2) { this.v2 = v2; v2.register((m, p, h, o) => this.add(m, p, h, o)); }
+    this.server.on('upgrade', (req, socket, head) => this.upgrade(req, socket, head, 'local'));
     bus.subscribe((e) => {
       const msg = JSON.stringify(e);
       for (const ws of this.clients) if (ws.readyState === ws.OPEN) ws.send(msg);
+      // Phones only get what they need to stay live: data changes, runs, approvals, chat and reminders.
+      if (this.remoteClients.size && /^(data\.changed|run\.|approval\.|chat\.|reminder\.fired)/.test(e.type)) {
+        for (const ws of this.remoteClients) if (ws.readyState === ws.OPEN) ws.send(msg);
+      }
     });
     // Keep connections alive / detect dead clients.
     setInterval(() => { for (const ws of this.clients) ws.ping(); }, 30_000).unref();
+  }
+
+  private upgrade(req: IncomingMessage, socket: any, head: Buffer, mode: Mode) {
+    const url = new URL(req.url ?? '/', 'http://x');
+    const tok = url.searchParams.get('token') ?? bearer(req);
+    const local = mode === 'local' && this.checkToken(tok);
+    const device = !local && this.v2 ? this.v2.devices.authenticate(tok) : null;
+    if (url.pathname !== '/events' || (!local && !device) || (mode === 'remote' && !this.v2?.remoteAllowed(req.socket.remoteAddress))) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return;
+    }
+    this.wss.handleUpgrade(req, socket, head, (ws) => {
+      const set = local ? this.clients : this.remoteClients;
+      set.add(ws);
+      ws.on('close', () => set.delete(ws));
+      ws.on('error', () => set.delete(ws));
+      if (device) this.v2!.devices.touch(device.id);
+      ws.send(JSON.stringify({ type: 'hello', version: VERSION }));
+    });
   }
 
   clientCount() { return this.clients.size; }
@@ -74,7 +98,21 @@ export class Api {
     });
   }
 
-  close() { this.server.close(); this.lanServer?.close(); for (const ws of this.clients) ws.close(); }
+  close() {
+    this.server.close(); this.lanServer?.close(); this.remoteServer?.close();
+    for (const ws of [...this.clients, ...this.remoteClients]) ws.close();
+  }
+
+  /** Starts the listener used by paired devices (binds all interfaces; access is limited by source IP). */
+  async listenRemote(): Promise<boolean> {
+    if (!this.v2 || this.remoteServer) return !!this.remoteServer;
+    const srv = createServer((req, res) => this.handle(req, res, 'remote'));
+    srv.on('upgrade', (req, socket, head) => this.upgrade(req, socket, head, 'remote'));
+    return new Promise((resolve) => {
+      srv.once('error', (e: any) => { log.warn(`porta ${this.v2!.remotePort} (dispositivos) indisponível: ${e.message}`); resolve(false); });
+      srv.listen(this.v2!.remotePort, '::', () => { this.remoteServer = srv; log.info(`API para dispositivos na porta ${this.v2!.remotePort}`); resolve(true); });
+    });
+  }
 
   lanEnabled() { return this.store.getSetting('lanWebhooks', true); }
 
@@ -83,7 +121,7 @@ export class Api {
     const want = this.lanEnabled();
     if (!want && this.lanServer) { this.lanServer.close(); this.lanServer = null; log.info('webhooks na rede local: desligado'); return; }
     if (want && !this.lanServer) {
-      const srv = createServer((req, res) => this.handle(req, res, true));
+      const srv = createServer((req, res) => this.handle(req, res, 'lan'));
       await new Promise<void>((resolve) => {
         srv.once('error', (e: any) => { log.warn(`não foi possível abrir a porta ${HOOKS_PORT} na rede: ${e.message}`); this.lanServer = null; resolve(); });
         srv.listen(HOOKS_PORT, '0.0.0.0', () => { this.lanServer = srv; log.info(`webhooks na rede local: http://${this.lanName}:${HOOKS_PORT}/hooks/…`); resolve(); });
@@ -101,13 +139,15 @@ export class Api {
     return a.length === b.length && timingSafeEqual(a, b);
   }
 
-  private add(method: string, path: string, handler: Handler, isPublic = false) {
+  private add(method: string, path: string, handler: Handler, opts: boolean | RouteOpts = false) {
     const keys: string[] = [];
     const pattern = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '/?$');
-    this.routes.push({ method, pattern, keys, handler, public: isPublic });
+    const o: RouteOpts = typeof opts === 'boolean' ? { public: opts } : opts;
+    this.routes.push({ method, pattern, keys, handler, ...o });
   }
 
-  private async handle(req: IncomingMessage, res: ServerResponse, lan = false) {
+  private async handle(req: IncomingMessage, res: ServerResponse, mode: Mode = 'local') {
+    const lan = mode === 'lan';
     const url = new URL(req.url ?? '/', 'http://x');
     const send = (status: number, body: any) => {
       const data = body === undefined ? '' : JSON.stringify(body);
@@ -125,17 +165,36 @@ export class Api {
         if (!(url.pathname.startsWith('/hooks/') || url.pathname === '/health')) return send(404, { error: 'Rota não encontrada' });
         if (!this.lanLimiter.allow(req.socket.remoteAddress ?? '?')) return send(429, { error: 'Muitas requisições, tente em instantes' });
       }
-      if (!route.public && !this.checkToken(bearer(req))) return send(401, { error: 'Token inválido' });
+      let device: Device | null = null;
+      if (mode === 'remote') {
+        // Paired devices only: allowed source networks, routes marked `remote`, device token.
+        if (!this.v2?.remoteAllowed(req.socket.remoteAddress)) return send(403, { error: 'Rede não permitida' });
+        if (!route.remote && url.pathname !== '/health') return send(404, { error: 'Rota não encontrada' });
+        const limiter = route.public ? this.pairLimiter : this.remoteLimiter;
+        if (!limiter.allow(req.socket.remoteAddress ?? '?')) return send(429, { error: 'Muitas requisições, tente em instantes' });
+        if (!route.public) {
+          device = this.v2.devices.authenticate(bearer(req));
+          if (!device) return send(401, { error: 'Dispositivo não autorizado' });
+        }
+      } else if (!route.public && !this.checkToken(bearer(req))) {
+        device = route.remote && this.v2 ? this.v2.devices.authenticate(bearer(req)) : null;
+        if (!device) return send(401, { error: 'Token inválido' });
+      }
       const m = url.pathname.match(route.pattern)!;
       const params = Object.fromEntries(route.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-      const body = await readBody(req);
-      const result = await route.handler({ req, params, query: url.searchParams, body });
+      const body = route.raw ? undefined : await readBody(req);
+      const result = await route.handler({ req, res, params, query: url.searchParams, body, device });
+      if (result && typeof result === 'object' && '__stream' in result) {
+        res.writeHead(200, { 'Content-Type': result.contentType ?? 'application/octet-stream', 'Content-Length': String(result.size), 'Cache-Control': 'no-store' });
+        result.__stream.pipe(res);
+        return;
+      }
       if (result && typeof result === 'object' && '__status' in result) return send(result.__status, result.body);
       send(200, result ?? { ok: true });
     } catch (e: any) {
       const status = e instanceof HttpError || typeof e?.status === 'number' ? e.status : 500;
       if (status === 500) log.error(`${req.method} ${url.pathname}`, e);
-      send(status, { error: e?.message ?? String(e) });
+      if (!res.headersSent) send(status, { error: e?.message ?? String(e), ...(e?.expected !== undefined ? { expected: e.expected } : {}) });
     }
   }
 
@@ -157,7 +216,7 @@ export class Api {
     const { store, engine, triggers } = this;
 
     // ---- meta ----
-    this.add('GET', '/health', () => ({ ok: true, version: VERSION, pid: process.pid, uptimeSec: Math.round(process.uptime()) }), true);
+    this.add('GET', '/health', () => ({ ok: true, version: VERSION, pid: process.pid, uptimeSec: Math.round(process.uptime()), schema: this.v2 ? 2 : 1 }), { public: true, remote: true });
     this.add('GET', '/meta', () => ({
       version: VERSION, nodeTypes: nodeCatalog(), integrationTypes: INTEGRATION_TYPES.map(({ test, ...d }) => d),
       workspaceDir: WORKSPACE_DIR, dataDir: DATA_DIR, port: PORT, activeRuns: engine.activeRunIds(),

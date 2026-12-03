@@ -16,6 +16,20 @@ export const ATTACHMENTS_DIR = join(DATA_DIR, 'attachments');
 export const BROWSER_PROFILES_DIR = join(DATA_DIR, 'browser-profiles');
 export const DB_PATH = process.env.TALOS_DB || join(DATA_DIR, 'talos.db');
 export const TOKEN_PATH = join(DATA_DIR, 'token');
+export const DB_V2_PATH = process.env.TALOS_DB_V2 || join(DATA_DIR, 'talos-v2.db');
+export const SCHEMA_MARKER = join(DATA_DIR, 'active-schema');
+
+/**
+ * Which database the daemon runs on. v2 when `talos cutover v2` was done (marker file), when forced
+ * with TALOS_SCHEMA=2, or on a fresh machine (no v1 database yet).
+ */
+export function activeSchema(): 1 | 2 {
+  if (process.env.TALOS_SCHEMA === '1') return 1;
+  if (process.env.TALOS_SCHEMA === '2') return 2;
+  if (existsSync(SCHEMA_MARKER)) return readFileSync(SCHEMA_MARKER, 'utf8').trim() === '2' ? 2 : 1;
+  return existsSync(DB_PATH) ? 1 : 2;
+}
+export const activeDbPath = () => (activeSchema() === 2 ? DB_V2_PATH : DB_PATH);
 export const WORKSPACE_DIR = process.env.TALOS_WORKSPACE || join(REPO_ROOT, 'workspace');
 export const PORT = Number(process.env.TALOS_PORT || 7777);
 export const HOST = '127.0.0.1';
