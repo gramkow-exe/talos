@@ -16,6 +16,10 @@ import { whisperBinary, whisperModel, type Transcriber } from './transcribe.ts';
 import { ntfySettings, sendNtfy } from '../brain/reminders.ts';
 import { remoteUrls, tailscaleInfo, tailscaleServe, REMOTE_PORT } from './net.ts';
 import { registerCalendarRoutes } from './calendar/routes.ts';
+import { VoiceTasks } from './voice.ts';
+import { nextRuns } from '../triggers/schedule.ts';
+import { getNodeDef } from '../nodes/index.ts';
+import { testIntegration } from '../integrations/index.ts';
 
 type Add = (method: string, path: string, handler: Handler, opts?: RouteOpts) => void;
 const R: RouteOpts = { remote: true };
@@ -27,7 +31,7 @@ async function readRaw(req: IncomingMessage, max = 16 * 1024 * 1024): Promise<Bu
   return Buffer.concat(chunks);
 }
 
-export interface V2Deps { repo: DataRepo; brain: BrainV2; devices: Devices; store: Store; engine: Engine; transcriber: Transcriber; lanEnabled: () => boolean }
+export interface V2Deps { repo: DataRepo; brain: BrainV2; devices: Devices; store: Store; engine: Engine; transcriber: Transcriber; lanEnabled: () => boolean; bus?: { publish: (e: any) => void } }
 
 export function registerV2Routes(add: Add, d: V2Deps) {
   const { repo, brain, devices, store, engine } = d;
@@ -145,6 +149,38 @@ export function registerV2Routes(add: Add, d: V2Deps) {
   }, R);
   add('GET', '/v2/approvals', ({ query }) => store.listApprovals(query.get('status') ?? 'pending'), R);
   add('POST', '/v2/approvals/:id', ({ params, body }) => { const a = engine.respond(params.id, body ?? {}); if (!a) throw err(404, 'Não encontrado'); return a; }, R);
+
+  // ── add task by voice (audio → whisper → Claude picks the list) ────────
+  const voice = new VoiceTasks(store, repo, brain, d.transcriber);
+  add('POST', '/v2/voice-task', async ({ body }) => {
+    if (body?.attachmentId) return voice.fromAudio(String(body.attachmentId));
+    if (typeof body?.text === 'string') return voice.fromText(body.text);
+    throw err(400, 'Envie attachmentId ou text');
+  }, R);
+
+  // ── automations overview for the phone (agents + flows, schedules, last run) ──
+  const summary = (f: any) => {
+    const triggers = (f.nodes ?? []).filter((n: any) => String(n.type).startsWith('trigger.'));
+    const schedules = triggers.filter((n: any) => n.type === 'trigger.schedule' && n.config?.cron).map((n: any) => ({ cron: n.config.cron, timezone: n.config.timezone || null, next: nextRuns(n.config.cron, n.config.timezone, 3) }));
+    const next = schedules.flatMap((s: any) => s.next).sort()[0] ?? null;
+    const last = store.listRuns({ flowId: f.id, limit: 1 })[0] ?? null;
+    return {
+      id: f.id, kind: f.kind === 'bot' ? 'agent' : 'flow', name: f.name, description: f.description ?? '', icon: f.icon ?? null, enabled: !!f.enabled,
+      triggers: triggers.map((n: any) => ({ type: n.type, label: getNodeDef(n.type)?.label ?? n.type })),
+      schedules, nextRun: f.enabled ? next : null,
+      lastRun: last ? { id: last.id, status: last.status, at: last.finishedAt ?? last.startedAt ?? last.createdAt, error: last.error } : null,
+    };
+  };
+  add('GET', '/v2/automations', () => store.listFlows().map(summary).sort((a, b) => (a.nextRun ?? '9') < (b.nextRun ?? '9') ? -1 : 1), R);
+  add('PUT', '/v2/automations/:id', ({ params, body }) => {
+    const f = store.getFlow(params.id);
+    if (!f) throw err(404, 'Agente/fluxo não encontrado');
+    const saved = store.saveFlow({ ...f, ...(typeof body?.enabled === 'boolean' ? { enabled: body.enabled } : {}) });
+    d.bus?.publish({ type: 'flows.changed' });
+    return summary(saved);
+  }, R);
+  add('GET', '/v2/integrations', () => store.listIntegrations().map((i) => ({ id: i.id, name: i.name, type: i.type, status: i.status, info: (i as any).info ?? null, checkedAt: (i as any).checkedAt ?? null })), R);
+  add('POST', '/v2/integrations/:id/test', async ({ params }) => { const i = await testIntegration(store, params.id); return { id: i.id, status: i.status, info: (i as any).info ?? null }; }, R);
 
   // ── external calendars (Apple / Google sync) ───────────────────────────
   registerCalendarRoutes(add, repo);

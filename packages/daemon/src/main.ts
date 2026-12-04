@@ -75,7 +75,7 @@ async function main() {
     api = new Api(store, engine, triggers, token, chats, null, {
       devices, remotePort: REMOTE_PORT,
       remoteAllowed: (addr) => remoteAllowed(addr, lanEnabled()),
-      register: (add) => registerV2Routes(add, { repo, brain, devices, store, engine, transcriber, lanEnabled }),
+      register: (add) => registerV2Routes(add, { repo, brain, devices, store, engine, transcriber, lanEnabled, bus }),
     });
     startServices = () => {
       reminders.start(); stops.push(() => reminders.stop());
