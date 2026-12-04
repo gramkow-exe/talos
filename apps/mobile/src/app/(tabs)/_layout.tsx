@@ -21,16 +21,16 @@ export default function TabsLayout() {
           <NativeTabs.Trigger.Icon sf={{ default: 'tray', selected: 'tray.fill' }} md="inbox" />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="calendar">
-          <NativeTabs.Trigger.Label>Calendário</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Agenda</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="notes">
           <NativeTabs.Trigger.Label>Notas</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf={{ default: 'note.text', selected: 'note.text' }} md="description" />
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="upcoming">
-          <NativeTabs.Trigger.Label>Próximos</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf="calendar.day.timeline.left" md="view_agenda" />
+        <NativeTabs.Trigger name="automation">
+          <NativeTabs.Trigger.Label>Automação</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf={{ default: 'bolt', selected: 'bolt.fill' }} md="bolt" />
         </NativeTabs.Trigger>
       </NativeTabs>
       <Pressable

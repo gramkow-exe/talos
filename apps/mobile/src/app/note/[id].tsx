@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActionSheetIOS, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { NoteEditor } from '@/components/NoteEditor';
 import { Empty } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { useQuery } from '@/lib/store';
-import { blocks, note } from '@/lib/queries';
+import { blocks, folders, note } from '@/lib/queries';
 import { deleteNote, updateNote } from '@/lib/actions';
 import { insertAfter, type B } from '@/lib/blocks';
 import { useTheme } from '@/lib/theme';
@@ -23,8 +23,16 @@ export default function NoteScreen() {
 
   if (!data.note || data.note.deleted_at) return <View style={{ flex: 1, backgroundColor: t.card }}><Empty icon="note" title="Nota não encontrada" /></View>;
   const commitTitle = () => { if (title !== data.note!.title) { saved.current = title; updateNote(id, { title }); } };
+  const moveToFolder = () => {
+    const fs = folders();
+    const opts = ['Sem pasta', ...fs.map((f) => (f.parent_id ? '  ' : '') + String(f.name))];
+    const pick = (i: number) => updateNote(id, { folder_id: i === 0 ? null : fs[i - 1].id });
+    if (Platform.OS === 'ios') ActionSheetIOS.showActionSheetWithOptions({ title: 'Mover para pasta', options: [...opts, 'Cancelar'], cancelButtonIndex: opts.length }, (i) => { if (i < opts.length) pick(i); });
+    else Alert.alert('Mover para pasta', undefined, [...opts.map((o, i) => ({ text: o.trim(), onPress: () => pick(i) })), { text: 'Cancelar', style: 'cancel' as const }]);
+  };
   const menu = () => Alert.alert(data.note!.title || 'Nota', undefined, [
     { text: data.note!.pinned ? 'Desafixar' : 'Fixar', onPress: () => updateNote(id, { pinned: data.note!.pinned ? 0 : 1 }) },
+    { text: 'Mover para pasta', onPress: moveToFolder },
     { text: 'Arquivar', onPress: () => { updateNote(id, { archived: 1 }); router.back(); } },
     { text: 'Excluir', style: 'destructive', onPress: () => Alert.alert('Excluir nota?', 'Ela some de todos os aparelhos.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Excluir', style: 'destructive', onPress: () => { deleteNote(id); router.back(); } }]) },
     { text: 'Cancelar', style: 'cancel' },
@@ -35,7 +43,7 @@ export default function NoteScreen() {
       <Stack.Screen options={{ title: '', headerRight: () => <Pressable onPress={menu} hitSlop={6} style={{ paddingHorizontal: 10, paddingVertical: 6 }}><Icon name="ellipsis" size={22} color={t.accent} /></Pressable> }} />
       <NoteEditor noteId={id} blocks={data.blocks} header={
         <View style={styles.head}>
-          {folder ? <View style={styles.folder}><Icon name="folder" size={12} color={t.textMuted} /><Text style={{ color: t.textMuted, fontSize: 13, fontWeight: '600' }}>{folder.name}</Text></View> : null}
+          {folder ? <Pressable onPress={moveToFolder} style={styles.folder}><Icon name="folder" size={12} color={t.textMuted} /><Text style={{ color: t.textMuted, fontSize: 13, fontWeight: '600' }}>{folder.name}</Text></Pressable> : null}
           <TextInput value={title} onChangeText={setTitle} onBlur={commitTitle} onSubmitEditing={commitTitle} placeholder="Sem título" placeholderTextColor={t.textFaint}
             autoFocus={isNew === '1'} multiline blurOnSubmit submitBehavior="blurAndSubmit" style={[styles.title, { color: t.text }]} />
         </View>

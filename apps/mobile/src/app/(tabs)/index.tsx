@@ -53,7 +53,6 @@ export default function Today() {
       subtitle={`${WEEK[d.getDay()]}, ${d.getDate()} de ${d.toLocaleDateString('pt-BR', { month: 'long' })}`}
       right={<>
         <HeaderButton icon="search" label="Buscar" onPress={() => router.push('/search')} />
-        <HeaderButton icon="bolt" label="Automação" onPress={() => router.push('/automation')} />
         <HeaderButton icon="gear" label="Ajustes" onPress={() => router.push('/settings')} />
       </>}
       header={<>

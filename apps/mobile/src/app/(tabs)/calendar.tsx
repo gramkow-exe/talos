@@ -1,4 +1,5 @@
-// Calendário: day / 3-day / week time grid from local `events` (+ tasks with due dates).
+// Agenda: "Lista" (next 14 days, ex-Próximos) or a day / 3-day / week time grid from local `events`
+// (+ tasks with due dates).
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { router } from 'expo-router';
@@ -6,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { fromYmd, monthName, timeOf, weekdayShort } from '@talos/ui';
 import { SyncBadge } from '@/components/ui';
+import { UpcomingList } from '@/components/UpcomingList';
 import { Icon } from '@/components/Icon';
 import { eventColor } from '@/components/EventRow';
 import { useQuery } from '@/lib/store';
@@ -14,7 +16,8 @@ import { priorityColor, useTheme } from '@/lib/theme';
 
 const HOUR = 54;
 const GUTTER = 44;
-type Mode = 1 | 3 | 7;
+type Mode = 'list' | 1 | 3 | 7;
+let lastMode: Mode = 'list';
 
 function startOfWeek(ymd: string) { const d = fromYmd(ymd); const wd = (d.getDay() + 6) % 7; return addDaysYmd(ymd, -wd); }
 
@@ -40,19 +43,21 @@ export default function Calendar() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const today = todayYmd();
-  const [mode, setMode] = useState<Mode>(3);
+  const [mode, setModeState] = useState<Mode>(lastMode);
+  const setMode = (m: Mode) => { lastMode = m; setModeState(m); };
+  const span = mode === 'list' ? 1 : mode;
   const [anchor, setAnchor] = useState(today);
   const start = mode === 7 ? startOfWeek(anchor) : anchor;
-  const days = Array.from({ length: mode }, (_, i) => addDaysYmd(start, i));
-  const end = addDaysYmd(start, mode);
+  const days = Array.from({ length: span }, (_, i) => addDaysYmd(start, i));
+  const end = addDaysYmd(start, span);
   const data = useQuery(() => ({ events: eventsBetween(start, end), tasks: tasksBetween(start, end) }), [start, end]);
   const scroll = useRef<ScrollViewInstance>(null);
   useEffect(() => { const h = Math.max(0, new Date().getHours() - 1); setTimeout(() => scroll.current?.scrollTo({ y: h * HOUR, animated: false }), 50); }, []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(i); }, []);
 
-  const colW = (width - 24 - GUTTER) / mode;
-  const shift = (dir: number) => { Haptics.selectionAsync().catch(() => {}); setAnchor(addDaysYmd(anchor, dir * mode)); };
+  const colW = (width - 24 - GUTTER) / span;
+  const shift = (dir: number) => { Haptics.selectionAsync().catch(() => {}); setAnchor(addDaysYmd(anchor, dir * span)); };
   const first = fromYmd(start);
   const allDay = (d: string) => [
     ...data.events.filter((e) => e.all_day && e.start_at.slice(0, 10) <= d && (e.end_at.slice(0, 10) > d || e.start_at.slice(0, 10) === d)),
@@ -71,17 +76,25 @@ export default function Calendar() {
       </View>
       <View style={styles.toolbar}>
         <View style={[styles.segment, { backgroundColor: t.chromeHover }]}>
-          {([1, 3, 7] as Mode[]).map((m) => (
+          {(['list', 1, 3, 7] as Mode[]).map((m) => (
             <Pressable key={m} onPress={() => { Haptics.selectionAsync().catch(() => {}); setMode(m); }} style={[styles.segBtn, mode === m && { backgroundColor: t.card }]}>
-              <Text style={[styles.segText, { color: mode === m ? t.text : t.chromeMuted }]}>{m === 1 ? 'Dia' : m === 3 ? '3 dias' : 'Semana'}</Text>
+              <Text style={[styles.segText, { color: mode === m ? t.text : t.chromeMuted }]}>{m === 'list' ? 'Lista' : m === 1 ? 'Dia' : m === 3 ? '3 dias' : 'Semana'}</Text>
             </Pressable>
           ))}
         </View>
         <View style={{ flex: 1 }} />
+        {mode !== 'list' && <>
         <Pressable onPress={() => shift(-1)} hitSlop={8} style={[styles.nav, { backgroundColor: t.chromeHover }]}><Icon name="chevronLeft" size={15} color={t.chromeText} /></Pressable>
         <Pressable onPress={() => setAnchor(today)} style={[styles.todayBtn, { backgroundColor: t.chromeHover }]}><Text style={{ color: t.accent, fontWeight: '700', fontSize: 13 }}>Hoje</Text></Pressable>
         <Pressable onPress={() => shift(1)} hitSlop={8} style={[styles.nav, { backgroundColor: t.chromeHover }]}><Icon name="chevronRight" size={15} color={t.chromeText} /></Pressable>
+        </>}
       </View>
+
+      {mode === 'list' ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: insets.bottom + 120 }}>
+          <UpcomingList />
+        </ScrollView>
+      ) : (
 
       <View style={[styles.card, { backgroundColor: t.card }]}>
         <View style={[styles.daysRow, { borderBottomColor: t.divider }]}>
@@ -151,6 +164,7 @@ export default function Calendar() {
           </View>
         </ScrollView>
       </View>
+      )}
     </View>
   );
 }

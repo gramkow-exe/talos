@@ -44,7 +44,7 @@ function Navigation() {
           <Stack.Screen name="list/[id]" options={{ ...pushed, title: '', headerLargeTitle: true }} />
           <Stack.Screen name="note/[id]" options={{ ...pushed, title: '' }} />
           <Stack.Screen name="event/[id]" options={{ ...pushed, title: 'Evento', presentation: 'modal' }} />
-          <Stack.Screen name="automation" options={{ ...pushed, title: 'Automação', headerLargeTitle: true, contentStyle: { backgroundColor: t.surface }, headerStyle: { backgroundColor: t.surface } }} />
+          <Stack.Screen name="automation/[id]" options={{ ...pushed, title: '', contentStyle: { backgroundColor: t.surface }, headerStyle: { backgroundColor: t.surface } }} />
           <Stack.Screen name="run/[id]" options={{ ...pushed, title: 'Execução' }} />
           <Stack.Screen name="settings" options={{ ...pushed, title: 'Ajustes', headerLargeTitle: true, contentStyle: { backgroundColor: t.surface }, headerStyle: { backgroundColor: t.surface } }} />
           <Stack.Screen name="search" options={{ ...pushed, title: 'Buscar', presentation: 'modal' }} />

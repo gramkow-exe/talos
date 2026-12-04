@@ -1,4 +1,5 @@
-// Notas: folder tree + notes list with search.
+// Notas: "Notas | Áudios" switch, folder tree + list with search. Audio items are notes with kind 'audio'
+// (named, in folders, with the Mac's transcript).
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
@@ -13,19 +14,24 @@ import { ymdLocal } from '@/lib/dates';
 import { decodeHlc } from '@talos/core';
 import { useTheme } from '@/lib/theme';
 
+let lastKind: 'notes' | 'audio' = 'notes';
+const fmtDur = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
 export default function Notes() {
   const { t } = useTheme();
   const [q, setQ] = useState('');
   const [folder, setFolder] = useState<string | null | undefined>(undefined);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [newFolder, setNewFolder] = useState(false);
+  const [kind, setKind] = useState<'notes' | 'audio'>(lastKind);
+  const switchKind = (k: 'notes' | 'audio') => { lastKind = k; setKind(k); };
   const fs = useQuery(() => folders());
-  const list = useQuery(() => notes({ folderId: q ? undefined : folder, q: q.trim() || undefined }), [folder, q]);
+  const list = useQuery(() => notes({ folderId: q ? undefined : folder, q: q.trim() || undefined, kind }), [folder, q, kind]);
   const counts = useQuery(() => {
     const m: Record<string, number> = {};
-    for (const n of notes()) if (n.folder_id) m[n.folder_id] = (m[n.folder_id] ?? 0) + 1;
+    for (const n of notes({ kind })) if (n.folder_id) m[n.folder_id] = (m[n.folder_id] ?? 0) + 1;
     return m;
-  });
+  }, [kind]);
 
   const tree = useMemo(() => {
     const kids = new Map<string | null, any[]>();
@@ -42,21 +48,29 @@ export default function Notes() {
     return out;
   }, [fs, open]);
 
-  const newNote = () => { const id = createNote({ folderId: folder ?? null }); router.push(`/note/${id}?new=1`); };
+  const newNote = () => { if (kind === 'audio') { router.push(folder ? `/capture?record=note&folder=${folder}` : '/capture?record=note'); return; } const id = createNote({ folderId: folder ?? null }); router.push(`/note/${id}?new=1`); };
   const updated = (n: any) => { try { return dayLabel(ymdLocal(new Date(decodeHlc(n.updated_at).ms))); } catch { return ''; } };
 
   return (
-    <Screen title="Notas" right={<HeaderButton icon="plus" label="Nova nota" onPress={newNote} />}
-      header={
+    <Screen title={kind === 'audio' ? 'Áudios' : 'Notas'} right={<HeaderButton icon={kind === 'audio' ? 'mic' : 'plus'} label={kind === 'audio' ? 'Gravar áudio' : 'Nova nota'} onPress={newNote} />}
+      header={<>
+        <View style={[styles.seg, { backgroundColor: t.chromeHover }]}>
+          {(['notes', 'audio'] as const).map((k) => (
+            <Pressable key={k} onPress={() => switchKind(k)} style={[styles.segBtn, kind === k && { backgroundColor: t.card }]}>
+              <Icon name={k === 'audio' ? 'waveform' : 'note'} size={13} color={kind === k ? t.text : t.chromeMuted} />
+              <Text style={{ color: kind === k ? t.text : t.chromeMuted, fontWeight: '600', fontSize: 14 }}>{k === 'audio' ? 'Áudios' : 'Notas'}</Text>
+            </Pressable>
+          ))}
+        </View>
         <View style={[styles.search, { backgroundColor: t.chromeHover }]}>
           <Icon name="search" size={15} color={t.chromeMuted} />
-          <TextInput value={q} onChangeText={setQ} placeholder="Buscar nas notas" placeholderTextColor={t.chromeMuted} style={[styles.searchInput, { color: t.chromeText }]} clearButtonMode="while-editing" />
+          <TextInput value={q} onChangeText={setQ} placeholder={kind === 'audio' ? 'Buscar nos áudios (nome ou transcrição)' : 'Buscar nas notas'} placeholderTextColor={t.chromeMuted} style={[styles.searchInput, { color: t.chromeText }]} clearButtonMode="while-editing" />
         </View>
-      }>
+      </>}>
       {!q && (
         <Card>
           <SectionHeader title="Pastas" right={<Pressable onPress={() => setNewFolder(true)} hitSlop={8}><Icon name="plus" size={16} color={t.accent} /></Pressable>} />
-          <FolderRow label="Todas as notas" icon="doc" active={folder === undefined} onPress={() => setFolder(undefined)} />
+          <FolderRow label={kind === 'audio' ? 'Todos os áudios' : 'Todas as notas'} icon="doc" active={folder === undefined} onPress={() => setFolder(undefined)} />
           <FolderRow label="Sem pasta" icon="folderOpen" active={folder === null} onPress={() => setFolder(null)} />
           {tree.map(({ f, depth, hasKids }) => (
             <FolderRow key={f.id} label={f.name} icon="folder" depth={depth} count={counts[f.id]} active={folder === f.id} color={f.color}
@@ -66,16 +80,20 @@ export default function Notes() {
       )}
       <Card>
         <SectionHeader title={q ? 'Resultados' : folder === undefined ? 'Recentes' : folder === null ? 'Sem pasta' : fs.find((f) => f.id === folder)?.name ?? 'Notas'} count={list.length} />
-        {list.length === 0 ? <Empty icon="note" title={q ? 'Nada encontrado' : 'Nenhuma nota'} text={q ? undefined : 'Toque em + para criar.'} /> : null}
+        {list.length === 0 ? <Empty icon={kind === 'audio' ? 'waveform' : 'note'} title={q ? 'Nada encontrado' : kind === 'audio' ? 'Nenhum áudio' : 'Nenhuma nota'} text={q ? undefined : kind === 'audio' ? 'Toque no microfone para gravar.' : 'Toque em + para criar.'} /> : null}
         {list.map((n, i) => (
           <Pressable key={n.id} onPress={() => router.push(`/note/${n.id}`)} style={({ pressed }) => [styles.note, { backgroundColor: pressed ? t.surface : t.card }]}>
             <View style={[styles.noteBody, i < list.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.divider }]}>
               <View style={styles.noteTop}>
                 {n.pinned ? <Icon name="pin" size={11} color={t.accent} /> : null}
+                {n.kind === 'audio' ? <Icon name="waveform" size={13} color={t.accent} /> : null}
                 <Text style={[styles.noteTitle, { color: t.text }]} numberOfLines={1}>{n.icon ? `${n.icon} ` : ''}{n.title || 'Sem título'}</Text>
+                {n.audio_ms ? <Text style={[styles.noteDate, { color: t.textMuted }]}>{fmtDur(n.audio_ms)}</Text> : null}
                 <Text style={[styles.noteDate, { color: t.textFaint }]}>{updated(n)}</Text>
               </View>
-              {n.preview ? <Text style={[styles.preview, { color: t.textMuted }]} numberOfLines={2}>{String(n.preview).replace(/[*_`#>\[\]]/g, '')}</Text> : null}
+              {n.kind === 'audio'
+                ? <Text style={[styles.preview, { color: n.audio_transcript ? t.textMuted : t.textFaint }]} numberOfLines={2}>{n.audio_transcript || (n.audio_status === 'running' ? 'Transcrevendo no Mac…' : n.audio_status === 'unavailable' ? 'Sem transcrição' : 'Aguardando o Mac para transcrever')}</Text>
+                : n.preview ? <Text style={[styles.preview, { color: t.textMuted }]} numberOfLines={2}>{String(n.preview).replace(/[*_`#>\[\]]/g, '')}</Text> : null}
               {n.folder_name && folder === undefined ? <Pill label={n.folder_name} icon="folder" style={{ alignSelf: 'flex-start', marginTop: 4 }} /> : null}
             </View>
           </Pressable>
@@ -103,6 +121,8 @@ function FolderRow({ label, icon, depth = 0, count, active, onPress, expanded, o
 }
 
 const styles = StyleSheet.create({
+  seg: { flexDirection: 'row', marginHorizontal: 4, marginBottom: 10, padding: 3, borderRadius: 12, gap: 3 },
+  segBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', height: 34, borderRadius: 9 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 4, marginBottom: 12, paddingHorizontal: 12, height: 40, borderRadius: 12 },
   searchInput: { flex: 1, fontSize: 16 },
   folder: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 16, height: 40, marginHorizontal: 6, borderRadius: 10 },

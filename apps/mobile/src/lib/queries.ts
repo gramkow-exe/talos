@@ -74,16 +74,21 @@ export function tagsFor(entityType: string, entityId: string): Row[] {
 export const allTags = () => all<Row>('SELECT * FROM tags WHERE deleted_at IS NULL ORDER BY name');
 
 export function folders(): Row[] { return all<Row>('SELECT * FROM folders WHERE deleted_at IS NULL ORDER BY ord, name'); }
-export function notes(opts: { folderId?: string | null; q?: string } = {}): Row[] {
+export function notes(opts: { folderId?: string | null; q?: string; kind?: 'audio' | 'notes' } = {}): Row[] {
   const where = [`n.deleted_at IS NULL`, `n.archived = 0`];
   const params: (string | null)[] = [];
+  if (opts.kind === 'audio') where.push(`n.kind = 'audio'`);
+  else if (opts.kind === 'notes') where.push(`n.kind != 'audio'`);
   if (opts.folderId !== undefined) { if (opts.folderId === null) where.push('n.folder_id IS NULL'); else { where.push('n.folder_id = ?'); params.push(opts.folderId); } }
   if (opts.q) {
-    where.push(`(n.title LIKE ? OR EXISTS (SELECT 1 FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.content LIKE ?))`);
-    params.push(`%${opts.q}%`, `%${opts.q}%`);
+    where.push(`(n.title LIKE ? OR EXISTS (SELECT 1 FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.content LIKE ?) OR EXISTS (SELECT 1 FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.deleted_at IS NULL AND a.transcript LIKE ?))`);
+    params.push(`%${opts.q}%`, `%${opts.q}%`, `%${opts.q}%`);
   }
   return all<Row>(`SELECT n.*, f.name AS folder_name,
-      (SELECT group_concat(json_extract(b.content, '$.text'), ' ') FROM (SELECT content FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.parent_id IS NULL ORDER BY b.ord LIMIT 4) b) AS preview
+      (SELECT group_concat(json_extract(b.content, '$.text'), ' ') FROM (SELECT content FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.parent_id IS NULL ORDER BY b.ord LIMIT 4) b) AS preview,
+      (SELECT a.duration_ms FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.kind = 'audio' AND a.deleted_at IS NULL LIMIT 1) AS audio_ms,
+      (SELECT a.transcript FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.kind = 'audio' AND a.deleted_at IS NULL LIMIT 1) AS audio_transcript,
+      (SELECT a.transcript_status FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.kind = 'audio' AND a.deleted_at IS NULL LIMIT 1) AS audio_status
     FROM notes n LEFT JOIN folders f ON f.id = n.folder_id WHERE ${where.join(' AND ')} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT 300`, ...params);
 }
 export const note = (id: string) => one<Row>('SELECT * FROM notes WHERE id = ?', id);
