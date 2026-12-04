@@ -13,10 +13,10 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@talos/core": "*",
     "croner": "^9.1.0",
     "playwright": "^1.65.1",
-    "ws": "^8.18.3",
-    "@talos/core": "*"
+    "ws": "^8.18.3"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
