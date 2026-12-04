@@ -302,6 +302,78 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
     console.log(`Tailscale: ${r.tailscale.installed ? (r.tailscale.running ? `ativo (${r.tailscale.dnsName ?? r.tailscale.ips.join(', ')})` : 'instalado, desconectado') : 'não instalado'}${r.tailscale.serve ? ` · HTTPS ${r.tailscale.serve}` : ''}`);
     for (const u of r.urls) console.log(`  ${u}`);
   },
+  async calendar([sub, ...args]) {
+    const { text, flags } = parseFlags(args.slice(1));
+    const when = (s: string | null) => (s ? new Date(s).toLocaleString('pt-BR') : 'nunca');
+    if (sub === 'sync') {
+      const r = await api('POST', '/v2/calendars/sync');
+      console.log(`✓ ${r.calendars} calendários · importados +${r.imported} ~${r.updated} -${r.deleted} · enviados +${r.exported.created} ~${r.exported.updated} -${r.exported.deleted}`);
+      for (const e of r.errors) console.log(`  ⚠ ${e}`);
+      return;
+    }
+    if (sub === 'apple') {
+      if (args[0] !== 'access') throw new Error('uso: talos calendar apple access');
+      const { requestAppleAccess, appleStatus } = await import('./v2/calendar/apple.ts');
+      const before = await appleStatus();
+      if (before.status === 'helper-missing') throw new Error('helper não compilado. Rode: bash scripts/build-calendar-helper.sh');
+      if (before.status === 'fullAccess') console.log('✓ acesso ao Calendário já concedido');
+      else if (before.status === 'denied' || before.status === 'restricted') {
+        console.log('✗ acesso negado. Libere "Talos Calendário" em Ajustes do Sistema › Privacidade e Segurança › Calendários');
+        spawnSync('/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars']);
+        return;
+      } else {
+        console.log('Abrindo o pedido de acesso do macOS… (responda na janela do sistema)');
+        const r = await requestAppleAccess();
+        console.log(r.granted ? '✓ acesso concedido' : `✗ acesso não concedido (${r.status}${r.error ? ': ' + r.error : ''})`);
+        if (!r.granted) return;
+      }
+      try { await api('POST', '/v2/calendars/sync'); console.log('✓ sincronizado'); } catch { /* daemon offline: syncs on next start */ }
+      return;
+    }
+    if (sub === 'google') {
+      const action = args[0];
+      if (action === 'setup') {
+        const clientId = flags['client-id'], clientSecret = flags['client-secret'];
+        if (!clientId || !clientSecret) throw new Error('uso: talos calendar google setup --client-id <id>.apps.googleusercontent.com --client-secret <segredo>');
+        await api('POST', '/v2/calendars/google/config', { clientId, clientSecret });
+        console.log('✓ credenciais do Google salvas no Keychain. Agora: talos calendar google connect');
+        return;
+      }
+      if (action === 'connect') {
+        const { url } = await api('POST', '/v2/calendars/google/connect', { loginHint: flags.email || text || undefined });
+        console.log('Abrindo o navegador para autorizar o Google Agenda…');
+        console.log(`  (se não abrir: ${url})`);
+        spawnSync('/usr/bin/open', [url]);
+        const end = Date.now() + 10 * 60_000;
+        while (Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 1500));
+          const p = (await api('GET', '/v2/calendars/status')).google.pendingConnect;
+          if (p?.url !== url || p.state === 'waiting') continue;
+          if (p.state === 'error') throw new Error(p.error);
+          console.log(`✓ conectado: ${p.account} (sincronizando em segundo plano)`);
+          return;
+        }
+        throw new Error('tempo esgotado esperando a autorização');
+      }
+      if (action === 'disconnect') {
+        const account = args[1];
+        if (!account) throw new Error('uso: talos calendar google disconnect <email>');
+        await api('DELETE', `/v2/calendars/google/${encodeURIComponent(account)}`);
+        console.log(`✓ ${account} desconectado (calendários e eventos dessa conta removidos do Talos)`);
+        return;
+      }
+      throw new Error('uso: talos calendar google setup|connect|disconnect');
+    }
+    const s = await api('GET', '/v2/calendars/status');
+    const apple: Record<string, string> = { fullAccess: 'acesso concedido', notDetermined: 'acesso ainda não pedido (talos calendar apple access)', denied: 'acesso negado (Ajustes › Privacidade › Calendários)', restricted: 'restrito', writeOnly: 'só escrita (precisa de acesso total)', 'helper-missing': 'helper não compilado (bash scripts/build-calendar-helper.sh)' };
+    console.log(`Última sincronização: ${when(s.lastSyncAt)}${s.running ? ' (rodando agora)' : ''}${s.lastError ? `  ⚠ ${s.lastError}` : ''}`);
+    console.log(`Apple: ${apple[s.apple.status] ?? s.apple.status}${s.apple.error ? `  ⚠ ${s.apple.error}` : ''}`);
+    console.log(`Google: ${s.google.configured ? 'configurado' : 'não configurado (talos calendar google setup)'}`);
+    for (const a of s.google.accounts) console.log(`  • ${a.account} [${a.status}] sincronizado ${when(a.lastSyncAt)}${a.error ? `  ⚠ ${a.error}` : ''}`);
+    console.log('Calendários:');
+    for (const c of s.calendars) console.log(`  ${c.enabled ? '●' : '○'} ${c.name}  (${c.source}${c.account ? ' · ' + c.account : ''}, ${c.events} eventos)${c.error ? `  ⚠ ${c.error}` : ''}  ${c.id}`);
+    for (const e of s.eventErrors ?? []) console.log(`  ⚠ ${e.title ?? e.event_id}: ${e.last_error}`);
+  },
   async restore([dir]) {
     if (!dir) throw new Error('uso: talos restore <pasta-do-backup>');
     const b = await import('./backup.ts');
@@ -332,6 +404,7 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
   talos cutover v2 | v1                                  troca o daemon para o banco v2 (backup + migração) ou volta
   talos pair | devices [revoke <id>]                     pareia um celular / lista aparelhos
   talos remote [lan on|off | serve]                      acesso dos aparelhos (Tailscale / rede local)
+  talos calendar [status | sync | apple access | google setup --client-id X --client-secret Y | google connect | google disconnect <email>]
   talos restore <pasta-do-backup>                       restaura (salva o banco atual antes)
   talos doctor`);
   },

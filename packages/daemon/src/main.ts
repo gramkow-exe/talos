@@ -26,6 +26,7 @@ import { Transcriber } from './v2/transcribe.ts';
 import { registerV2Routes } from './v2/routes.ts';
 import { Bonjour, REMOTE_PORT, remoteAllowed } from './v2/net.ts';
 import { pruneAppliedMutations } from './v2/sync.ts';
+import { calendarHub } from './v2/calendar/index.ts';
 
 async function main() {
   ensureDirs();
@@ -79,6 +80,7 @@ async function main() {
     startServices = () => {
       reminders.start(); stops.push(() => reminders.stop());
       transcriber.start(); stops.push(() => transcriber.stop());
+      const calendar = calendarHub(repo); calendar.start(); stops.push(() => calendar.stop());
       void api.listenRemote();
       if (lanEnabled()) { bonjour.start(); stops.push(() => bonjour.stop()); }
       const t = setInterval(() => pruneAppliedMutations(repo), 24 * 3600_000); t.unref();
