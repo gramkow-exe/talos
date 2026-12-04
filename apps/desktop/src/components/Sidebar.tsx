@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sun, CalendarRange, Inbox, Calendar, Flame, FileText, Hash, Plus, Search, Bot, Workflow, MessageSquare, LayoutDashboard, Settings, BookText, Wand2, History, CheckCircle2, Plug, Star, ChevronRight, Folder as FolderIcon, Pin } from 'lucide-react';
+import { ListChecks, Sun, CalendarRange, Inbox, Calendar, Flame, FileText, Hash, Plus, Search, Bot, Workflow, MessageSquare, LayoutDashboard, Settings, BookText, Wand2, History, CheckCircle2, Plug, Star, ChevronRight, Folder as FolderIcon, Pin } from 'lucide-react';
 import { useData } from '../lib/store.ts';
 import { byId } from '../lib/store.ts';
 import { dueOn, favorites, folders, listCount, lists, overdue, today, tags, inbox, deleteFolder, renameFolder, type Folder, type Note, type List } from '../lib/data.ts';
@@ -74,6 +74,7 @@ export function Sidebar() {
       <div className="scroll">
         <Item icon={Sun} label="Hoje" route={{ view: 'today' }} count={counts.today} hot={counts.late > 0} />
         <Item icon={CalendarRange} label="Próximos" route={{ view: 'upcoming' }} />
+        <Item icon={ListChecks} label="Resumo" route={{ view: 'overview' }} />
         <Item icon={Inbox} label="Inbox" route={{ view: 'inbox' }} count={counts.inbox} />
         <Item icon={Calendar} label="Calendário" route={{ view: 'calendar' }} />
         <Item icon={Flame} label="Hábitos" route={{ view: 'habits' }} />
@@ -105,7 +106,7 @@ export function Sidebar() {
           <Item icon={BookText} label="Prompts" route={{ view: 'prompts' }} />
           <Item icon={Wand2} label="Skills" route={{ view: 'skills' }} />
           <Item icon={History} label="Execuções" route={{ view: 'runs' }} count={unseen?.length} />
-          <Item icon={CheckCircle2} label="Aprovações" route={{ view: 'approvals' }} count={approvals?.length} hot={!!approvals?.length} />
+          <Item icon={CheckCircle2} label="Aprovações" route={{ view: 'approvals' }} count={approvals?.filter((a) => a.kind !== 'result').length || undefined} hot={!!approvals?.some((a) => a.kind !== 'result')} />
           <Item icon={Plug} label="Integrações" route={{ view: 'integrations' }} />
         </Section>
       </div>

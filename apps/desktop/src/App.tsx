@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { OverviewView } from './views/Overview.tsx';
 import { useUI, ui, type View } from './lib/ui-state.ts';
 import { useReplicaStatus, useData } from './lib/store.ts';
 import { overdue, createNote, inbox, quickAdd } from './lib/data.ts';
@@ -18,7 +19,7 @@ import { FlowEditor } from './views/FlowEditor.tsx';
 import { ChatView, AIPanel } from './views/Chat.tsx';
 import { SettingsView } from './views/Settings.tsx';
 
-const MENU_ROUTES: Record<string, View> = { 'go:today': 'today', 'go:upcoming': 'upcoming', 'go:inbox': 'inbox', 'go:calendar': 'calendar', 'go:notes': 'notes', 'go:agents': 'agents', 'go:chat': 'chat', 'go:settings': 'settings' };
+const MENU_ROUTES: Record<string, View> = { 'go:today': 'today', 'go:upcoming': 'upcoming', 'go:overview': 'overview', 'go:inbox': 'inbox', 'go:calendar': 'calendar', 'go:notes': 'notes', 'go:agents': 'agents', 'go:chat': 'chat', 'go:settings': 'settings' };
 
 async function newTask() {
   const title = prompt('Nova tarefa (ex.: "Enviar NF amanhã 10h #fiscal")');
@@ -75,6 +76,7 @@ export function App() {
     switch (route.view) {
       case 'today': return <TodayView />;
       case 'upcoming': return <UpcomingView />;
+      case 'overview': return <OverviewView />;
       case 'inbox': return <ListView />;
       case 'list': return <ListView id={route.id} />;
       case 'calendar': return <CalendarView />;

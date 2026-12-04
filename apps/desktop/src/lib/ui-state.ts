@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type View =
-  | 'today' | 'upcoming' | 'inbox' | 'list' | 'calendar' | 'habits' | 'notes' | 'tag' | 'search' | 'view'
+  | 'today' | 'upcoming' | 'overview' | 'inbox' | 'list' | 'calendar' | 'habits' | 'notes' | 'tag' | 'search' | 'view'
   | 'dashboard' | 'chat' | 'agents' | 'agent' | 'flows' | 'flow' | 'prompts' | 'skills' | 'runs' | 'approvals' | 'integrations' | 'settings';
 export interface Route { view: View; id?: string | null; q?: string }
 interface State { route: Route; back: Route[]; selected: { type: 'task' | 'event'; id: string; occ?: string } | null; sidebar: boolean; ai: boolean; toast: string | null; recording: boolean; theme: 'system' | 'light' | 'dark' }

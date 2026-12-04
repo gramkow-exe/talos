@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bot, Play, Plus, Workflow, Trash2, Pencil, CheckCircle2, XCircle, RotateCw, Square, Plug, Wand2, BookText, Copy, Clock, Zap, Sparkles } from 'lucide-react';
+import { ChevronRight, Bot, Play, Plus, Workflow, Trash2, Pencil, CheckCircle2, XCircle, RotateCw, Square, Plug, Wand2, BookText, Copy, Clock, Zap, Sparkles } from 'lucide-react';
 import { upsert, remove, uuidv7, agentShape, compileAgent } from '@talos/core';
 import { del, patch, post, put, get } from '../lib/api.ts';
 import { mutate, rows, useData } from '../lib/store.ts';
@@ -358,14 +358,42 @@ export function RunsView() {
 
 export function ApprovalsView() {
   const { data, reload } = useFetch<any[]>('/approvals?status=pending', ['approval.']);
+  const decisions = (data ?? []).filter((a) => a.kind !== 'result');
+  const results = (data ?? []).filter((a) => a.kind === 'result');
+  const dismissAll = async () => {
+    if (!confirm(`Dispensar ${results.length} resultado(s)? Eles continuam no histórico de execuções.`)) return;
+    await Promise.all(results.map((a) => post(`/approvals/${a.id}/respond`, { dismiss: true }).catch(() => {})));
+    reload();
+  };
   return (
     <>
       <PageHead title="Aprovações" sub="Agentes esperando a sua decisão" />
       <div className="page">
-        {(data ?? []).map((a) => <ApprovalCard key={a.id} a={a} onDone={reload} />)}
-        {data && !data.length && <Empty icon={<CheckCircle2 />} title="Nada pendente" />}
+        {decisions.map((a) => <ApprovalCard key={a.id} a={a} onDone={reload} />)}
+        {data && !decisions.length && <Empty icon={<CheckCircle2 />} title="Nenhuma decisão pendente" />}
+        {results.length > 0 && (
+          <div className="section">
+            <div className="section-head row"><span className="grow">Resultados não vistos <span className="faint">{results.length}</span></span>
+              <button className="btn sm" onClick={dismissAll}>Dispensar todos</button></div>
+            {results.map((a) => <ResultLine key={a.id} a={a} onDone={reload} />)}
+          </div>
+        )}
       </div>
     </>
+  );
+}
+
+function ResultLine({ a, onDone }: { a: any; onDone?: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`tile result-line ${open ? 'open' : ''}`} style={{ marginBottom: 8 }}>
+      <div className="ttl" style={{ cursor: 'pointer' }} onClick={() => setOpen(!open)}>
+        <ChevronRight size={15} className="chev" />{a.title}
+        <span className="faint" style={{ marginLeft: 'auto', fontWeight: 400, fontSize: 12 }}>{ago(a.createdAt)}</span>
+        <button className="btn sm" onClick={(e) => { e.stopPropagation(); post(`/approvals/${a.id}/respond`, { dismiss: true }).then(onDone); }}>OK</button>
+      </div>
+      {a.message && (open ? <Markdown text={a.message} /> : <div className="desc clamp2" onClick={() => setOpen(true)}>{a.message.replace(/[#*`>_|-]+/g, ' ').replace(/\s+/g, ' ').slice(0, 240)}</div>)}
+    </div>
   );
 }
 

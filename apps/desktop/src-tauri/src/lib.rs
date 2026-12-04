@@ -219,6 +219,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("go:notes", "Notas", Some("CmdOrCtrl+5"))?,
             &item("go:agents", "Agentes", Some("CmdOrCtrl+6"))?,
             &item("go:chat", "Chat", Some("CmdOrCtrl+7"))?,
+            &item("go:overview", "Resumo", Some("CmdOrCtrl+8"))?,
             &PredefinedMenuItem::separator(app)?,
             &item("toggle:sidebar", "Mostrar/ocultar barra lateral", Some("CmdOrCtrl+\\"))?,
             &item("toggle:ai", "Painel de IA", Some("CmdOrCtrl+J"))?,

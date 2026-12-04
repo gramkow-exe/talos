@@ -18,7 +18,7 @@ a { color: var(--accent); text-decoration: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* ── shell ───────────────────────────────────────────── */
-.shell { display: grid; grid-template-columns: var(--sidebar-w, 244px) 1fr auto; height: 100%; }
+.shell { display: grid; grid-template-columns: var(--sidebar-w, 244px) 1fr auto; grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
 .shell.no-sidebar { grid-template-columns: 0 1fr auto; }
 .drag { -webkit-app-region: drag; app-region: drag; }
 .sidebar { color: var(--chrome-text); display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 56px 10px 10px; }
@@ -41,7 +41,7 @@ a { color: var(--accent); text-decoration: none; }
 .side-footer { display: flex; align-items: center; gap: 8px; padding: 8px 6px 0; color: var(--chrome-muted); font-size: 12px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
 
-.main { min-width: 0; padding: 8px 8px 8px 0; display: flex; }
+.main { min-width: 0; min-height: 0; padding: 8px 8px 8px 0; display: flex; }
 .no-sidebar .main { padding-left: 8px; }
 .card-main { flex: 1; min-width: 0; background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; position: relative; }
 .aside { width: 0; transition: width .22s ease; overflow: hidden; padding: 8px 8px 8px 0; }
@@ -328,3 +328,8 @@ kbd { font: 11px var(--font); background: var(--surface); border: 1px solid var(
 .wave { display: flex; align-items: center; gap: 2px; height: 32px; }
 .wave i { width: 3px; border-radius: 2px; background: var(--accent); transition: height .08s; }
 .btn:disabled { opacity: .45; pointer-events: none; }
+
+/* approvals: compact unseen results */
+.result-line .chev { transition: transform .15s; color: var(--text-faint); flex: none; }
+.result-line.open .chev { transform: rotate(90deg); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
