@@ -12,8 +12,10 @@ import type { BrainV2, TaskView } from './brain.ts';
 import type { Devices } from './devices.ts';
 import { push, pull } from './sync.ts';
 import { completeUpload, readStream, uploadedBytes, writeChunk } from './files.ts';
-import type { Transcriber } from './transcribe.ts';
+import { whisperBinary, whisperModel, type Transcriber } from './transcribe.ts';
+import { ntfySettings, sendNtfy } from '../brain/reminders.ts';
 import { remoteUrls, tailscaleInfo, tailscaleServe, REMOTE_PORT } from './net.ts';
+import { registerCalendarRoutes } from './calendar/routes.ts';
 
 type Add = (method: string, path: string, handler: Handler, opts?: RouteOpts) => void;
 const R: RouteOpts = { remote: true };
@@ -115,6 +117,21 @@ export function registerV2Routes(add: Add, d: V2Deps) {
     return brain.events(from, to);
   }, R);
 
+  // ── settings (desktop "Ajustes") ───────────────────────────────────────
+  add('GET', '/v2/settings', () => ({
+    ntfy: ntfySettings(store), defaultTime: store.getSetting<string>('brain.defaultTime', '09:00'),
+    transcription: { binary: whisperBinary(), model: whisperModel() },
+  }));
+  add('PUT', '/v2/settings', ({ body }) => {
+    if (body?.ntfy) store.setSetting('ntfy', { ...ntfySettings(store), ...body.ntfy });
+    if (typeof body?.defaultTime === 'string' && /^\d{1,2}:\d{2}$/.test(body.defaultTime)) store.setSetting('brain.defaultTime', body.defaultTime);
+    return { ntfy: ntfySettings(store), defaultTime: store.getSetting<string>('brain.defaultTime', '09:00') };
+  });
+  add('POST', '/v2/settings/test-ntfy', async () => {
+    await sendNtfy({ ...ntfySettings(store), enabled: true }, { title: 'Talos', message: 'Teste de notificação ✅', tags: ['white_check_mark'] });
+    return { ok: true };
+  });
+
   // ── automation from a phone (needs the Mac online) ─────────────────────
   add('GET', '/v2/runs', ({ query }) => store.listRuns({ flowId: query.get('source') ?? undefined, status: query.get('status') ?? undefined, limit: Number(query.get('limit') ?? 50), unseen: query.get('unseen') === '1' }), R);
   add('GET', '/v2/runs/:id', ({ params }) => { const r = store.getRun(params.id); if (!r) throw err(404, 'Execução não encontrada'); return { ...r, steps: store.listSteps(r.id) }; }, R);
@@ -128,4 +145,7 @@ export function registerV2Routes(add: Add, d: V2Deps) {
   }, R);
   add('GET', '/v2/approvals', ({ query }) => store.listApprovals(query.get('status') ?? 'pending'), R);
   add('POST', '/v2/approvals/:id', ({ params, body }) => { const a = engine.respond(params.id, body ?? {}); if (!a) throw err(404, 'Não encontrado'); return a; }, R);
+
+  // ── external calendars (Apple / Google sync) ───────────────────────────
+  registerCalendarRoutes(add, repo);
 }

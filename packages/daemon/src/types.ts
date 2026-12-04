@@ -1,5 +1,5 @@
 // Shared domain types for the Talos daemon.
-// The Mac app mirrors these as Codable structs (apps/mac/Sources/Talos/Models.swift).
+// The desktop app (apps/desktop) consumes these over the v1-compatible API.
 
 export type JSONValue = string | number | boolean | null | JSONValue[] | { [k: string]: JSONValue };
 export type Config = Record<string, any>;

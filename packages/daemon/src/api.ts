@@ -34,6 +34,8 @@ export class HttpError extends Error {
 
 const VERSION = '0.1.0';
 
+const DESKTOP_ORIGINS = /^(tauri:\/\/localhost|https?:\/\/tauri\.localhost|http:\/\/(localhost|127\.0\.0\.1):1420)$/;
+
 export class Api {
   private routes: Route[] = [];
   private clients = new Set<WebSocket>();
@@ -149,6 +151,15 @@ export class Api {
   private async handle(req: IncomingMessage, res: ServerResponse, mode: Mode = 'local') {
     const lan = mode === 'lan';
     const url = new URL(req.url ?? '/', 'http://x');
+    // The Tauri desktop app (and its Vite dev server) call the local API from a webview origin.
+    const origin = req.headers.origin;
+    if (mode === 'local' && origin && DESKTOP_ORIGINS.test(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    }
     const send = (status: number, body: any) => {
       const data = body === undefined ? '' : JSON.stringify(body);
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

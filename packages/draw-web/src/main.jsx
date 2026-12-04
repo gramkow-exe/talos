@@ -6,7 +6,8 @@ import { createRoot } from 'react-dom/client';
 import { Excalidraw, serializeAsJSON, exportToBlob, restore, languages } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 
-const post = (msg) => window.webkit?.messageHandlers?.talos?.postMessage(msg);
+// Also works inside an <iframe> (Talos desktop, Tauri): messages go through window.parent.
+const post = (msg) => window.webkit?.messageHandlers?.talos ? window.webkit.messageHandlers.talos.postMessage(msg) : window.parent !== window && window.parent.postMessage({ talosDraw: true, ...msg }, '*');
 
 function blobToBase64(blob) {
   return new Promise((resolve) => {
@@ -42,6 +43,8 @@ function App() {
       loaded.current = true;
     };
     window.talosTheme = (th) => setTheme(th === 'dark' ? 'dark' : 'light');
+    const onMsg = (e) => { const m = e.data; if (!m?.talosDraw) return; if (m.type === 'load') window.talosLoad(m.json, m.theme); if (m.type === 'theme') window.talosTheme(m.theme); };
+    window.addEventListener('message', onMsg);
     post({ type: 'ready' });
   }, []);
 

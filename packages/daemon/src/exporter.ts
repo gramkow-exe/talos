@@ -43,10 +43,23 @@ export function importBundle(store: Store, b: Partial<Bundle>) {
   return counts;
 }
 
-/** Write one JSON file per item: workspace/{flows,skills,integrations}/<slug>.json */
+interface PromptRow { id: string; name: string; description: string; body: string }
+/** v2 stores keep a reusable prompt library in the synced `prompts` table. */
+const repoOf = (store: Store): any => (store as any).repo ?? null;
+function listPrompts(store: Store): PromptRow[] {
+  const repo = repoOf(store);
+  if (!repo) return [];
+  return (repo.db.prepare('SELECT id, name, description, body FROM prompts WHERE deleted_at IS NULL ORDER BY name').all() as any[])
+    .map((r) => ({ id: r.id, name: r.name, description: r.description ?? '', body: r.body }));
+}
+
+/** Write one JSON file per item: workspace/{agents,flows,prompts,skills,integrations}/<slug>.json */
 export function exportToDir(store: Store, dir: string) {
   const b = exportBundle(store);
-  const sections: [string, { id: string; name: string }[]][] = [['flows', b.flows], ['skills', b.skills], ['integrations', b.integrations]];
+  const agents = b.flows.filter((f) => f.kind === 'bot');
+  const flows = b.flows.filter((f) => f.kind !== 'bot');
+  const prompts = listPrompts(store);
+  const sections: [string, { id: string; name: string }[]][] = [['agents', agents], ['flows', flows], ['prompts', prompts], ['skills', b.skills], ['integrations', b.integrations]];
   for (const [name, items] of sections) {
     const sub = join(dir, name);
     mkdirSync(sub, { recursive: true });
@@ -59,16 +72,27 @@ export function exportToDir(store: Store, dir: string) {
       writeFileSync(join(sub, `${s}.json`), JSON.stringify(item, null, 2) + '\n');
     }
   }
-  return { flows: b.flows.length, skills: b.skills.length, integrations: b.integrations.length };
+  return { agents: agents.length, flows: flows.length, prompts: prompts.length, skills: b.skills.length, integrations: b.integrations.length };
 }
 
-export function readDir(dir: string): Partial<Bundle> {
+export function readDir(dir: string): Partial<Bundle> & { prompts?: PromptRow[] } {
   const read = (name: string) => {
     const sub = join(dir, name);
     if (!existsSync(sub)) return [];
     return readdirSync(sub).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(join(sub, f), 'utf8')));
   };
-  return { flows: read('flows'), skills: read('skills'), integrations: read('integrations') };
+  // Agents are flows with kind 'bot'; StoreV2.saveFlow routes them to the `agents` table.
+  return { flows: [...read('agents').map((a) => ({ ...a, kind: 'bot' })), ...read('flows')], prompts: read('prompts'), skills: read('skills'), integrations: read('integrations') };
 }
 
-export function importFromDir(store: Store, dir: string) { return importBundle(store, readDir(dir)); }
+export function importFromDir(store: Store, dir: string) {
+  const b = readDir(dir);
+  const counts = { ...importBundle(store, b), prompts: 0 };
+  const repo = repoOf(store);
+  if (repo) for (const p of b.prompts ?? []) {
+    if (!p?.id || !p.name || typeof p.body !== 'string') continue;
+    repo.upsert('prompts', p.id, { name: p.name, description: p.description ?? '', body: p.body });
+    counts.prompts++;
+  }
+  return counts;
+}
