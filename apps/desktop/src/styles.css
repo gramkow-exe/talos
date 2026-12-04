@@ -335,10 +335,19 @@ kbd { font: 11px var(--font); background: var(--surface); border: 1px solid var(
 .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
 
 /* Resumo → Concluídas: one card per list */
-.done-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; align-items: start; }
+.done-cards { columns: 290px; column-gap: 12px; margin-top: 10px; }
+.done-cards > .done-card { break-inside: avoid; margin-bottom: 12px; }
+.part-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; align-items: start; }
+.done-card .count { font-weight: 500; font-size: 12.5px; }
+.done-card .range { font-weight: 400; font-size: 12px; margin-left: 4px; }
+.done-item .sub { font-size: 11.5px; margin-top: 2px; }
+.part-ic.morning { color: #F5A524; } .part-ic.afternoon { color: #F2542D; } .part-ic.night { color: #8B7CF6; }
 .done-card { gap: 2px; }
 .done-card .ttl { margin-bottom: 6px; }
 .done-item { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; margin: 0 -6px; border-radius: 8px; font-size: 13.5px; line-height: 1.35; cursor: pointer; }
 .done-item:hover { background: var(--surface); }
 .done-item .ok { color: #22C55E; flex: none; margin-top: 2px; }
 .done-item .time { font-size: 11.5px; flex: none; margin-top: 1px; }
+
+.done-card.empty-part { opacity: .55; }
+@media (max-width: 900px) { .part-cards { grid-template-columns: 1fr; } }
