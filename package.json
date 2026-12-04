@@ -2,7 +2,7 @@
   "name": "talos",
   "private": true,
   "version": "0.1.0",
-  "description": "Bots, automações e fluxos locais para macOS",
+  "description": "Tarefas, notas, calendário e agentes locais — Mac como servidor, iPhone/Android offline",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -16,10 +16,15 @@
     "dev": "npm run dev -w @talos/daemon",
     "start": "npm start -w @talos/daemon",
     "test": "npm test -w @talos/core && npm test -w @talos/daemon",
-    "typecheck": "npm run typecheck -w @talos/core && npm run typecheck -w @talos/daemon",
+    "typecheck": "npm run typecheck -w @talos/core && npm run typecheck -w @talos/daemon && npm run typecheck -w @talos/desktop",
     "talos": "node packages/daemon/src/cli.ts",
-    "mac:build": "bash scripts/build-mac.sh",
-    "mac:open": "bash scripts/build-mac.sh && open build/Talos.app",
-    "browser:setup": "npm i -w @talos/daemon playwright@1.65.1"
+    "browser:setup": "npm i -w @talos/daemon playwright@1.65.1",
+    "ios:install": "npm run ios:install -w @talos/mobile --",
+    "android:install": "npm run android:install -w @talos/mobile",
+    "mobile:dev": "npm run dev -w @talos/mobile",
+    "desktop:dev": "npm run dev -w @talos/desktop",
+    "desktop:app": "npm run app:dev -w @talos/desktop",
+    "desktop:build": "npm run app:build -w @talos/desktop",
+    "calendar:helper": "bash scripts/build-calendar-helper.sh --install"
   }
 }

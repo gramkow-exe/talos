@@ -1,12 +1,19 @@
 node_modules/
 build/
 .build/
-apps/mac/.build/
-apps/mac/.swiftpm/
 *.log
 .DS_Store
 .env
 .env.*
 data/
-apps/mac/.sign-identity
+.sign-identity
 packages/draw-web/dist/
+
+# mobile app (Expo)
+apps/mobile/.env.local
+apps/mobile/ios/
+apps/mobile/android/
+apps/mobile/.expo/
+apps/mobile/dist/
+!apps/mobile/.env.example
+!.env.example
