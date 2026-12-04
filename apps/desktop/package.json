@@ -1,0 +1,43 @@
+{
+  "name": "@talos/desktop",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Talos desktop (Tauri 2): Mac e Windows",
+  "scripts": {
+    "dev": "npm run sync:draw && vite",
+    "build:web": "npm run build -w @talos/draw-web --prefix ../.. && npm run sync:draw && vite build",
+    "tauri": "tauri",
+    "app:dev": "tauri dev",
+    "app:build": "tauri build --bundles app",
+    "typecheck": "tsc -p .",
+    "sync:draw": "node -e \"const fs=require('fs');const s='../../packages/draw-web/dist';if(fs.existsSync(s)){fs.rmSync('public/draw',{recursive:true,force:true});fs.cpSync(s,'public/draw',{recursive:true})}\""
+  },
+  "dependencies": {
+    "@talos/core": "*",
+    "@talos/ui": "*",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-autostart": "^2",
+    "@tauri-apps/plugin-deep-link": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-global-shortcut": "^2.4.1",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-window-state": "^2",
+    "@xyflow/react": "^13.0.3",
+    "lucide-react": "^1.87.0",
+    "marked": "^16.0.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~5.9.2",
+    "vite": "^8.0.0"
+  }
+}
