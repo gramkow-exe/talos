@@ -16,21 +16,21 @@ export default function TabsLayout() {
           <NativeTabs.Trigger.Label>Hoje</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf={{ default: 'sun.max', selected: 'sun.max.fill' }} md="wb_sunny" />
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="upcoming">
-          <NativeTabs.Trigger.Label>Próximos</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf="calendar.day.timeline.left" md="view_agenda" />
+        <NativeTabs.Trigger name="lists">
+          <NativeTabs.Trigger.Label>Listas</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf={{ default: 'tray', selected: 'tray.fill' }} md="inbox" />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="calendar">
           <NativeTabs.Trigger.Label>Calendário</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="lists">
-          <NativeTabs.Trigger.Label>Listas</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf={{ default: 'tray', selected: 'tray.fill' }} md="inbox" />
-        </NativeTabs.Trigger>
         <NativeTabs.Trigger name="notes">
           <NativeTabs.Trigger.Label>Notas</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf={{ default: 'note.text', selected: 'note.text' }} md="description" />
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="upcoming">
+          <NativeTabs.Trigger.Label>Próximos</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf="calendar.day.timeline.left" md="view_agenda" />
         </NativeTabs.Trigger>
       </NativeTabs>
       <Pressable

@@ -56,8 +56,10 @@ export function taskCountsByDay(fromYmd: string, toYmdExclusive: string): Record
 }
 
 export function lists(): Row[] {
-  return all<Row>(`SELECT l.*, (SELECT count(*) FROM tasks t WHERE t.list_id = l.id AND t.parent_id IS NULL AND t.status = 'todo' AND t.deleted_at IS NULL) AS open_count
-    FROM lists l WHERE l.deleted_at IS NULL ORDER BY (l.system_key = 'inbox') DESC, l.ord, l.name`);
+  return all<Row>(`SELECT l.*,
+      (SELECT count(*) FROM tasks t WHERE t.list_id = l.id AND t.parent_id IS NULL AND t.status = 'todo' AND t.deleted_at IS NULL) AS open_count,
+      (SELECT count(*) FROM tasks t WHERE t.list_id = l.id AND t.parent_id IS NULL AND t.status = 'todo' AND t.deleted_at IS NULL AND t.due_date IS NOT NULL AND t.due_date < date('now', 'localtime')) AS overdue_count
+    FROM lists l WHERE l.deleted_at IS NULL ORDER BY (l.system_key = 'inbox') DESC, (open_count = 0), l.ord, l.name`);
 }
 export function listTasks(listId: string, showDone: boolean): Task[] {
   return all<Task>(`SELECT ${TASK_COLS} ${TASK_FROM} WHERE t.deleted_at IS NULL AND t.list_id = ? AND t.parent_id IS NULL

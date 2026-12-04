@@ -32,7 +32,7 @@ export default function NoteScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: '', headerRight: () => <Pressable onPress={menu} hitSlop={8}><Icon name="ellipsis" size={22} color={t.accent} /></Pressable> }} />
+      <Stack.Screen options={{ title: '', headerRight: () => <Pressable onPress={menu} hitSlop={6} style={{ paddingHorizontal: 10, paddingVertical: 6 }}><Icon name="ellipsis" size={22} color={t.accent} /></Pressable> }} />
       <NoteEditor noteId={id} blocks={data.blocks} header={
         <View style={styles.head}>
           {folder ? <View style={styles.folder}><Icon name="folder" size={12} color={t.textMuted} /><Text style={{ color: t.textMuted, fontSize: 13, fontWeight: '600' }}>{folder.name}</Text></View> : null}

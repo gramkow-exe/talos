@@ -57,9 +57,9 @@ export default function ListDetail() {
       <Stack.Screen options={{
         title: data.list?.name ?? 'Lista',
         headerRight: () => (
-          <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
-            <Pressable onPress={() => setShowDone((v) => !v)} hitSlop={8}><Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>{showDone ? 'Ocultar feitas' : 'Mostrar feitas'}</Text></Pressable>
-            {!isInbox ? <Pressable onPress={menu} hitSlop={8}><Icon name="ellipsis" size={22} color={t.accent} /></Pressable> : null}
+          <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center', paddingHorizontal: 6 }}>
+            <Pressable onPress={() => setShowDone((v) => !v)} hitSlop={6} style={{ paddingHorizontal: 10, paddingVertical: 6 }}><Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>{showDone ? 'Ocultar feitas' : 'Mostrar feitas'}</Text></Pressable>
+            {!isInbox ? <Pressable onPress={menu} hitSlop={6} style={{ paddingHorizontal: 8, paddingVertical: 6 }}><Icon name="ellipsis" size={22} color={t.accent} /></Pressable> : null}
           </View>
         ),
       }} />

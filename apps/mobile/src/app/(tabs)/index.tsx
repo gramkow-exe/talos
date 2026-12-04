@@ -11,8 +11,8 @@ import { TaskRow, Checkbox } from '@/components/TaskRow';
 import { EventRow } from '@/components/EventRow';
 import { Icon } from '@/components/Icon';
 import { useQuery } from '@/lib/store';
-import { addDaysYmd, eventsBetween, habits, overdueTasks, remindersOn, tasksDue, todayYmd } from '@/lib/queries';
-import { useTheme } from '@/lib/theme';
+import { addDaysYmd, eventsBetween, habits, lists, overdueTasks, remindersOn, tasksDue, todayYmd } from '@/lib/queries';
+import { pill, useTheme } from '@/lib/theme';
 import { completeReminder, setTaskDone } from '@/lib/actions';
 import { applyLocal } from '@/lib/mutate';
 import { remove, upsert } from '@talos/core';
@@ -21,7 +21,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const WEEK = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
 
 export default function Today() {
-  const { t } = useTheme();
+  const { t, scheme } = useTheme();
   const today = todayYmd();
   const [day, setDay] = useState(today);
   const isToday = day === today;
@@ -31,6 +31,7 @@ export default function Today() {
     events: eventsBetween(day, addDaysYmd(day, 1)),
     habits: habits(day),
     reminders: remindersOn(day),
+    lists: lists().filter((l) => l.open_count > 0),
   }), [day, today]);
 
   const open = data.tasks.filter((x) => x.status === 'todo');
@@ -82,6 +83,31 @@ export default function Today() {
           </>
         )}
       </Card>
+
+      {data.lists.length > 0 && (
+        <Card>
+          <SectionHeader title="Listas" count={data.lists.reduce((n, l) => n + l.open_count, 0)} right={<Pressable onPress={() => router.navigate('/lists')} hitSlop={8}><Text style={{ color: t.accent, fontWeight: '600', fontSize: 13 }}>Ver todas</Text></Pressable>} />
+          <View style={styles.lists}>
+            {data.lists.map((l) => {
+              const inbox = l.system_key === 'inbox';
+              const p = pill(l.name, l.color, scheme);
+              return (
+                <Pressable key={l.id} onPress={() => router.push(`/list/${l.id}`)} style={({ pressed }) => [styles.listTile, { backgroundColor: pressed ? t.chromeHover : t.surface }]}>
+                  <View style={styles.listTop}>
+                    {inbox ? <Icon name="inbox" size={13} color={t.accent} /> : <View style={[styles.listDot, { backgroundColor: p.fg }]} />}
+                    <Text style={[styles.listName, { color: t.text }]} numberOfLines={1}>{l.name}</Text>
+                  </View>
+                  <View style={styles.listTop}>
+                    <Text style={[styles.listCount, { color: t.text }]}>{l.open_count}</Text>
+                    <Text style={{ color: t.textMuted, fontSize: 12 }}>{l.open_count === 1 ? 'pendente' : 'pendentes'}</Text>
+                    {l.overdue_count > 0 ? <Text style={{ color: t.danger, fontSize: 12, fontWeight: '600', marginLeft: 'auto' }}>{l.overdue_count} atras.</Text> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Card>
+      )}
 
       {data.events.length > 0 && (
         <Card>
@@ -136,6 +162,12 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: '600' },
   calm: { fontSize: 14, paddingHorizontal: 8, paddingBottom: 14 },
   doneLabel: { fontSize: 12, fontWeight: '600', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 2, textTransform: 'uppercase', letterSpacing: 0.4 },
+  lists: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 12, paddingTop: 6 },
+  listTile: { width: '48.5%', flexGrow: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
+  listTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  listDot: { width: 9, height: 9, borderRadius: 5 },
+  listName: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  listCount: { fontSize: 20, fontWeight: '800' },
   habits: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 12, paddingTop: 6 },
   habit: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, height: 38, borderRadius: 19, maxWidth: '100%' },
   habitCheck: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },

@@ -73,7 +73,8 @@ export const TaskRow = memo(function TaskRow({ task, showDate, showList = true, 
   );
 
   return (
-    <ReanimatedSwipeable ref={ref} friction={1.6} leftThreshold={70} rightThreshold={40} overshootLeft={false} overshootRight={false}
+    // hitSlop left -32: a drag that starts at the screen edge is the system "back" gesture, not "complete".
+    <ReanimatedSwipeable ref={ref} hitSlop={{ left: -32 }} friction={1.6} leftThreshold={70} rightThreshold={40} overshootLeft={false} overshootRight={false}
       renderLeftActions={renderLeft} renderRightActions={renderRight}
       onSwipeableOpen={(dir) => { if (dir === 'right') { ref.current?.close(); toggle(); } }}>
       <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [s.row, { backgroundColor: pressed ? t.surface : t.card, paddingLeft: 14 + indent * 22 }]}>

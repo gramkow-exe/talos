@@ -15,7 +15,8 @@ export default function Lists() {
   const [creating, setCreating] = useState(false);
   const data = useQuery(() => ({ lists: lists(), today: tasksDue(todayYmd()).filter((x) => x.status === 'todo').length + overdueTasks(todayYmd()).length }));
   const inbox = data.lists.filter((l) => l.system_key === 'inbox');
-  const others = data.lists.filter((l) => l.system_key !== 'inbox');
+  const others = data.lists.filter((l) => l.system_key !== 'inbox' && l.open_count > 0);
+  const empty = data.lists.filter((l) => l.system_key !== 'inbox' && !l.open_count);
 
   const item = (l: any, i: number, arr: any[]) => {
     const isInbox = l.system_key === 'inbox';
@@ -26,7 +27,7 @@ export default function Lists() {
           {isInbox ? <Icon name="inbox" size={15} color={t.accent} /> : <View style={[styles.dot, { backgroundColor: p.fg }]} />}
         </View>
         <View style={[styles.body, i < arr.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.divider }]}>
-          <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>{l.name}</Text>
+          <Text style={[styles.name, { color: l.open_count || isInbox ? t.text : t.textMuted }]} numberOfLines={1}>{l.name}</Text>
           <Text style={[styles.count, { color: t.textFaint }]}>{l.open_count || ''}</Text>
           <Icon name="chevronRight" size={12} color={t.textFaint} />
         </View>
@@ -48,8 +49,13 @@ export default function Lists() {
         </Pressable>
       </Card>
       <Card>
-        <SectionHeader title="Minhas listas" count={others.length} />
+        <SectionHeader title="Com pendências" count={others.length} />
         {others.map(item)}
+        {others.length === 0 ? <Text style={{ color: t.textFaint, paddingHorizontal: 16, paddingVertical: 12 }}>Nada pendente nas suas listas.</Text> : null}
+      </Card>
+      <Card>
+        {empty.length > 0 && <SectionHeader title="Sem pendências" count={empty.length} />}
+        {empty.map(item)}
         <Pressable onPress={() => setCreating(true)} style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.surface : t.card }]}>
           <View style={[styles.icon, { backgroundColor: t.surface }]}><Icon name="plus" size={14} color={t.textMuted} /></View>
           <View style={styles.body}><Text style={[styles.name, { color: t.textMuted }]}>Nova lista</Text></View>
