@@ -11,7 +11,7 @@ import { ui } from '../lib/ui-state.ts';
 import { native } from '../lib/native.ts';
 
 export function Recorder() {
-  const [target, setTarget] = useState<{ noteId?: string; blockId?: string } | null>(null);
+  const [target, setTarget] = useState<{ noteId?: string; blockId?: string; folderId?: string | null } | null>(null);
   const [state, setState] = useState<'idle' | 'recording' | 'paused' | 'saving'>('idle');
   const [ms, setMs] = useState(0);
   const [levels, setLevels] = useState<number[]>(Array(28).fill(2));
@@ -68,7 +68,7 @@ export function Recorder() {
     cleanup();
     const stamp = new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     let noteId = target?.noteId;
-    if (!noteId) noteId = await createNote({ title: `Áudio ${stamp}`, icon: '🎙️' });
+    if (!noteId) noteId = await createNote({ title: `Áudio ${stamp}`, kind: 'audio', folderId: target?.folderId ?? null });
     const attId = uuidv7();
     const ext = mime.includes('webm') ? 'webm' : 'm4a';
     await mutate([upsert('attachments', attId, { owner_type: 'note', owner_id: noteId, kind: 'audio', filename: `audio-${Date.now()}.${ext}`, mime, size: blob.size, sha256: null, duration_ms: duration, transcript: null, transcript_status: null, upload_status: 'pending' })]);
@@ -76,7 +76,7 @@ export function Recorder() {
     try { await uploadFile(attId, blob); ui.toast('Áudio salvo. Transcrevendo no Mac…'); }
     catch (e: any) { ui.toast(`Falha ao enviar o áudio: ${e.message}`); }
     setState('idle');
-    if (!target?.noteId) ui.go({ view: 'notes', id: noteId });
+    if (!target?.noteId) { localStorage.setItem('talos.notes.kind', 'audio'); ui.go({ view: 'notes', id: noteId }); };
     setTarget(null);
     void inbox;
   }

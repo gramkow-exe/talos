@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Plus, Search, Star, Pin, Trash2, Folder as FolderIcon, PenTool, Hash, CalendarDays, Mic, Share, MoreHorizontal } from 'lucide-react';
+import { FileText, Plus, Search, Star, Pin, Trash2, Folder as FolderIcon, PenTool, Hash, AudioLines, CalendarDays, Mic, Share, MoreHorizontal } from 'lucide-react';
 import { keyBetween, upsert, uuidv7 } from '@talos/core';
 import { byId, mutate, useData, rows, ordCmp, hlcIso } from '../lib/store.ts';
-import { createNote, deleteNote, folders, isFavorite, noteText, notes, tagsOf, toggleFavorite, updateNote, addTag, removeTag, type Note, type Folder } from '../lib/data.ts';
+import { createNote, deleteNote, folders, isFavorite, noteText, notes, tagsOf, toggleFavorite, updateNote, addTag, removeTag, type Note, type Folder, type Attachment } from '../lib/data.ts';
 import { get } from '../lib/api.ts';
 import { BlockEditor } from '../components/BlockEditor.tsx';
-import { Empty, Pill, useMenu } from '../components/ui.tsx';
+import { Empty, Pill, Seg, useMenu } from '../components/ui.tsx';
 import { ui } from '../lib/ui-state.ts';
 import { native } from '../lib/native.ts';
 
@@ -13,6 +13,8 @@ const rel = (iso: string) => { const d = new Date(iso); const diff = (Date.now()
 
 export function NotesView({ id, folder }: { id?: string | null; folder?: string }) {
   const [q, setQ] = useState('');
+  const [kind, setKindState] = useState<'notes' | 'audio'>(() => (localStorage.getItem('talos.notes.kind') as 'audio') || 'notes');
+  const setKind = (k: 'notes' | 'audio') => { setKindState(k); localStorage.setItem('talos.notes.kind', k); };
   const [hits, setHits] = useState<Set<string> | null>(null);
   useEffect(() => {
     if (!q.trim()) { setHits(null); return; }
@@ -20,36 +22,43 @@ export function NotesView({ id, folder }: { id?: string | null; folder?: string 
     return () => clearTimeout(t);
   }, [q]);
   const list = useData(() => {
-    let ns = notes();
+    let ns = notes().filter((n) => (kind === 'audio') === (n.kind === 'audio'));
+    const audioOf = (id: string) => rows<Attachment>('attachments').find((a) => a.owner_type === 'note' && a.owner_id === id && a.kind === 'audio');
     if (folder && folder !== 'all') ns = folder === 'pinned' ? ns.filter((n) => n.pinned) : ns.filter((n) => n.folder_id === folder);
-    if (q.trim()) { const ql = q.toLowerCase(); ns = ns.filter((n) => n.title.toLowerCase().includes(ql) || hits?.has(n.id)); }
-    return ns.sort((a, b) => (b.pinned - a.pinned) || (a.updated_at < b.updated_at ? 1 : -1)).map((n) => ({ n, preview: noteText(n.id) }));
-  }, [folder, q, hits]);
+    if (q.trim()) { const ql = q.toLowerCase(); ns = ns.filter((n) => n.title.toLowerCase().includes(ql) || hits?.has(n.id) || (kind === 'audio' && audioOf(n.id)?.transcript?.toLowerCase().includes(ql))); }
+    return ns.sort((a, b) => (b.pinned - a.pinned) || (a.updated_at < b.updated_at ? 1 : -1)).map((n) => {
+      if (n.kind !== 'audio') return { n, preview: noteText(n.id), dur: null as number | null };
+      const a = audioOf(n.id);
+      const preview = a?.transcript || (a?.transcript_status === 'running' ? 'Transcrevendo…' : a?.transcript_status === 'unavailable' ? 'Sem transcrição' : 'Aguardando transcrição');
+      return { n, preview, dur: a?.duration_ms ?? null };
+    });
+  }, [folder, q, hits, kind]);
   const f = folder && folder !== 'all' && folder !== 'pinned' ? byId<Folder>('folders', folder) : null;
   const current = id ?? list[0]?.n.id ?? null;
-  const add = async () => { const nid = await createNote({ folderId: f?.id ?? null }); ui.go({ view: 'notes', id: nid, q: folder }); };
+  const add = async () => { if (kind === 'audio') { window.dispatchEvent(new CustomEvent('record:start', { detail: { folderId: f?.id ?? null } })); return; } const nid = await createNote({ folderId: f?.id ?? null }); ui.go({ view: 'notes', id: nid, q: folder }); };
 
   return (
     <div className="notes-layout">
       <div className="notes-list">
         <div className="row" style={{ padding: '14px 6px 10px' }}>
-          <b className="grow" style={{ fontSize: 17, fontFamily: 'var(--font-display)' }}>{f ? f.name : folder === 'pinned' ? 'Fixadas' : 'Notas'}</b>
+          <b className="grow" style={{ fontSize: 17, fontFamily: 'var(--font-display)' }}>{f ? f.name : folder === 'pinned' ? 'Fixadas' : kind === 'audio' ? 'Áudios' : 'Notas'}</b>
           <button className="icon-btn" title="Nota do dia" onClick={async () => { const d = await get('/v2/notes/daily'); ui.go({ view: 'notes', id: d.id ?? d.note?.id }); }}><CalendarDays /></button>
           <button className="icon-btn" title="Novo desenho" onClick={async () => { const nid = await createNote({ folderId: f?.id ?? null, kind: 'drawing', title: 'Desenho' }); ui.go({ view: 'notes', id: nid, q: folder }); }}><PenTool /></button>
-          <button className="icon-btn" title="Nova nota (⇧⌘N)" onClick={add}><Plus /></button>
+          <button className="icon-btn" title={kind === 'audio' ? 'Gravar áudio' : 'Nova nota (⇧⌘N)'} onClick={add}>{kind === 'audio' ? <Mic /> : <Plus />}</button>
         </div>
+        <div style={{ padding: '0 4px 8px' }}><Seg value={kind} options={[['notes', 'Notas'], ['audio', 'Áudios']]} onChange={setKind} /></div>
         <div className="row" style={{ padding: '0 4px 8px' }}>
           <div className="row grow" style={{ background: 'var(--surface)', borderRadius: 9, padding: '0 8px', height: 30 }}><Search size={14} className="faint" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nas notas" style={{ border: 0, outline: 'none', background: 'transparent', flex: 1 }} /></div>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={kind === 'audio' ? 'Buscar nos áudios' : 'Buscar nas notas'} style={{ border: 0, outline: 'none', background: 'transparent', flex: 1 }} /></div>
         </div>
-        {list.map(({ n, preview }) => (
+        {list.map(({ n, preview, dur }) => (
           <div key={n.id} className={`note-item ${n.id === current ? 'active' : ''}`} onClick={() => ui.go({ view: 'notes', id: n.id, q: folder })}>
-            <div className="t ellipsis">{n.pinned ? '📌 ' : ''}{n.icon ? `${n.icon} ` : n.kind === 'drawing' ? '✏️ ' : ''}{n.title || 'Sem título'}</div>
+            <div className="t ellipsis">{n.pinned ? '📌 ' : ''}{n.kind === 'audio' && <AudioLines size={13} style={{ verticalAlign: -2, marginRight: 5, color: 'var(--accent)' }} />}{n.icon ? `${n.icon} ` : n.kind === 'drawing' ? '✏️ ' : ''}{n.title || 'Sem título'}</div>
             {preview && <div className="p">{preview}</div>}
-            <div className="d">{rel(hlcIso(n.updated_at))}{n.folder_id && !f ? ` · ${byId<Folder>('folders', n.folder_id)?.name ?? ''}` : ''}</div>
+            <div className="d">{dur ? `${Math.floor(Math.round(dur / 1000) / 60)}:${String(Math.round(dur / 1000) % 60).padStart(2, '0')} · ` : ''}{rel(hlcIso(n.updated_at))}{n.folder_id && !f ? ` · ${byId<Folder>('folders', n.folder_id)?.name ?? ''}` : ''}</div>
           </div>
         ))}
-        {!list.length && <Empty title={q ? 'Nada encontrado' : 'Nenhuma nota'} />}
+        {!list.length && <Empty title={q ? 'Nada encontrado' : kind === 'audio' ? 'Nenhum áudio' : 'Nenhuma nota'} hint={!q && kind === 'audio' ? 'Clique no microfone para gravar.' : undefined} />}
       </div>
       <div style={{ overflowY: 'auto', minWidth: 0 }}>
         {current ? <NoteEditor key={current} id={current} /> : <Empty icon={<FileText />} title="Selecione ou crie uma nota" />}
