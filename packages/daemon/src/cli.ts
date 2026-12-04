@@ -74,6 +74,7 @@ const commands: Record<string, (args: string[]) => Promise<void> | void> = {
     ensureDirs();
     switch (sub) {
       case 'install': {
+        if (uid === 0) throw new Error('não use sudo: o daemon é um LaunchAgent do seu usuário (rode sem sudo)');
         mkdirSync(dirname(LAUNCH_AGENT_PATH), { recursive: true });
         launchctl('bootout', `${domain}/${LAUNCH_AGENT_LABEL}`);
         writeFileSync(LAUNCH_AGENT_PATH, plist());

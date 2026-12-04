@@ -15,6 +15,12 @@ ok()   { echo "  ✓ $*"; }
 warn() { echo "  ⚠ $*"; }
 step() { echo; echo "▶ $*"; }
 
+if [ "$(id -u)" -eq 0 ]; then
+  echo "✗ Não rode o setup com sudo: o daemon é um LaunchAgent do seu usuário e os arquivos ficariam do root."
+  echo "  Rode: npm run setup"
+  exit 1
+fi
+
 echo "▶ Talos setup em $ROOT"
 
 # ── pré-requisitos ──────────────────────────────────────────────────────
