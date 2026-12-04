@@ -78,7 +78,7 @@ export default function Pair() {
               </View>
             ) : (
               <View style={styles.cameraWrap}>
-                <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                <CameraView style={StyleSheet.absoluteFill} facing="back" selectedLens="AVCaptureDeviceTypeBuiltInWideAngleCamera" autofocus="on" barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
                   onBarcodeScanned={busy ? undefined : ({ data }) => {
                     if (scanned.current) return;
                     const p = parsePairLink(data);

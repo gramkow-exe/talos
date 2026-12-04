@@ -3,9 +3,10 @@
 #   npm run ios:install                          # first available paired iPhone
 #   npm run ios:install -- --device "iPhone do Igor"
 #
-# Signing is automatic with -allowProvisioningUpdates, so Xcode creates the App ID (with Push) and the
-# development profile on its own. Needs an Apple account of APPLE_TEAM_ID signed in to
-# Xcode → Settings → Accounts. Nothing is published: it is a development build for registered devices.
+# Signing is automatic. With IOS_PUSH=1 in .env.local it also passes -allowProvisioningUpdates, so Xcode
+# creates the App ID (with Push) and profile on its own (needs an account of APPLE_TEAM_ID signed in to
+# Xcode → Settings → Accounts). Without it, the team's wildcard profile already on this Mac is used.
+# Nothing is published: it is a development build for registered devices.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8  # CocoaPods needs a UTF-8 locale
@@ -37,11 +38,15 @@ echo "→ Team ${APPLE_TEAM_ID} · bundle ${IOS_BUNDLE_ID:-com.talos.app} · apa
 node scripts/patch-deps.mjs
 npx expo prebuild -p ios --clean
 
-echo "→ Compilando (Release)…"
+# With push the App ID must exist with that capability, so let Xcode create it (needs a signed-in account).
+# Without push, the team's existing wildcard profile is enough and no login is needed.
+PROVISION_FLAGS=()
+if [ "${IOS_PUSH:-}" = "1" ]; then PROVISION_FLAGS=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration); fi
+echo "→ Compilando (Release${IOS_PUSH:+, com push})…"
 LOG="$(pwd)/.expo/xcodebuild-device.log"; mkdir -p .expo
 if ! xcodebuild -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
   -destination "id=${DEVICE_UDID}" -derivedDataPath ios/build \
-  -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+  ${PROVISION_FLAGS[@]+"${PROVISION_FLAGS[@]}"} \
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic COMPILER_INDEX_STORE_ENABLE=NO \
   build > "$LOG" 2>&1; then
   grep -E "error:" "$LOG" | sort -u | head -10 >&2

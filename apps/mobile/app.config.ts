@@ -1,7 +1,14 @@
 // Expo app config. Values from apps/mobile/.env.local (loaded by the Expo CLI):
 //   APPLE_TEAM_ID  → signing team written into the generated Xcode project
 //   IOS_BUNDLE_ID  → iOS bundle id and Android package (default com.talos.app)
+//   IOS_PUSH=1     → keep the Push Notifications entitlement (needs an App ID with Push; Xcode creates it
+//                    when an account of the team is signed in). Off by default: reminders are local
+//                    notifications and work without push, and the build signs with the team's wildcard profile.
 import type { ExpoConfig } from 'expo/config';
+import { withEntitlementsPlist, type ConfigPlugin } from 'expo/config-plugins';
+
+const withoutPush: ConfigPlugin = (c) => withEntitlementsPlist(c, (m) => { delete m.modResults['aps-environment']; return m; });
+const push = process.env.IOS_PUSH === '1';
 
 const bundleId = process.env.IOS_BUNDLE_ID || 'com.talos.app';
 const teamId = process.env.APPLE_TEAM_ID || undefined;
@@ -54,4 +61,4 @@ const config: ExpoConfig = {
   experiments: { typedRoutes: false },
 };
 
-export default config;
+export default push ? config : (withoutPush(config) as ExpoConfig);
