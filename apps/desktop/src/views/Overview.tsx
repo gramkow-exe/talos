@@ -92,16 +92,14 @@ function DoneOverview() {
       total: inPeriod.length,
     };
     const byDay = new Map<string, Task[]>();
-    for (const t of inPeriod.filter((t) => isRoot(t, (p) => p.status === 'done' && !!p.completed_at && dayOf(p) === dayOf(t)))) {
-      const k = dayOf(t); (byDay.get(k) ?? byDay.set(k, []).get(k)!).push(t);
-    }
-    const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1))
-      .map(([day, items]) => {
-        items.sort((a, b) => (a.completed_at! < b.completed_at! ? 1 : -1));
-        const perList = new Map<string, number>();
-        for (const t of items) perList.set(t.list_id ?? '', (perList.get(t.list_id ?? '') ?? 0) + 1);
-        return { day, items, perList: [...perList.entries()].map(([id, n]) => ({ l: byId<List>('lists', id), n })).sort((a, b) => b.n - a.n) };
-      });
+    for (const t of inPeriod) { const k = dayOf(t); (byDay.get(k) ?? byDay.set(k, []).get(k)!).push(t); }
+    const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, items]) => {
+      const perList = new Map<string, Task[]>();
+      for (const t of items) { const k = t.list_id ?? ''; (perList.get(k) ?? perList.set(k, []).get(k)!).push(t); }
+      const groups = [...perList.entries()].map(([id, ts]) => ({ id, l: byId<List>('lists', id), items: ts.sort((a, b) => (a.completed_at! < b.completed_at! ? 1 : -1)) }))
+        .sort((a, b) => b.items.length - a.items.length);
+      return { day, count: items.length, groups };
+    });
     return { kpi, days };
   }, [d, period]);
 
@@ -116,16 +114,29 @@ function DoneOverview() {
         </div>
       </div>
       <Seg value={period} options={[['7', '7 dias'], ['30', '30 dias'], ['all', 'Tudo']]} onChange={setPeriod} />
-      {data.days.map(({ day, items, perList }) => (
+      {data.days.map(({ day, count, groups }) => (
         <div key={day} className="section">
-          <div className="section-head">
-            <h3>{dayLabel(day)}</h3><span className="meta">{items.length} {items.length === 1 ? 'concluída' : 'concluídas'}</span>
-            <span className="right row" style={{ gap: 6 }}>
-              {perList.map(({ l, n }) => <span key={l?.id ?? 'none'} className="pill" style={{ cursor: 'pointer' }} onClick={() => l && ui.go(l.system_key === 'inbox' ? { view: 'inbox' } : { view: 'list', id: l.id })}>
-                {listIcon(l) || <span className="dot" style={{ background: l?.color ?? 'var(--text-faint)' }} />}{l?.name ?? 'Sem lista'} {n}</span>)}
-            </span>
+          <div className="section-head"><h3>{dayLabel(day)}</h3><span className="meta">{count} {count === 1 ? 'concluída' : 'concluídas'}</span></div>
+          <div className="done-cards">
+            {groups.map(({ id, l, items }) => (
+              <div key={id || 'none'} className="tile done-card">
+                <div className="ttl" style={{ cursor: l ? 'pointer' : undefined }} onClick={() => l && ui.go(l.system_key === 'inbox' ? { view: 'inbox' } : { view: 'list', id: l.id })}>
+                  {listIcon(l) || <span className="dot" style={{ background: l?.color ?? 'var(--text-faint)' }} />}
+                  <span className="grow">{l?.name ?? 'Sem lista'}</span><span className="faint" style={{ fontWeight: 500, fontSize: 12.5 }}>{items.length}</span>
+                </div>
+                {items.map((t) => {
+                  const parent = t.parent_id ? byId<Task>('tasks', t.parent_id) : null;
+                  return (
+                    <div key={t.id} className="done-item" onClick={() => ui.select({ type: 'task', id: t.id })}>
+                      <CheckCircle2 size={15} className="ok" />
+                      <div className="grow"><div>{t.title}</div>{parent && <div className="faint" style={{ fontSize: 11.5 }}>↳ {parent.title}</div>}</div>
+                      <span className="faint time">{new Date(t.completed_at!).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
-          {items.map((t) => <TaskRow key={t.id} task={t} showList />)}
         </div>
       ))}
       {!data.days.length && <Empty icon={<CircleDashed />} title="Nada concluído nesse período" />}

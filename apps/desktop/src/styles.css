@@ -333,3 +333,12 @@ kbd { font: 11px var(--font); background: var(--surface); border: 1px solid var(
 .result-line .chev { transition: transform .15s; color: var(--text-faint); flex: none; }
 .result-line.open .chev { transform: rotate(90deg); }
 .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+
+/* Resumo → Concluídas: one card per list */
+.done-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; align-items: start; }
+.done-card { gap: 2px; }
+.done-card .ttl { margin-bottom: 6px; }
+.done-item { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; margin: 0 -6px; border-radius: 8px; font-size: 13.5px; line-height: 1.35; cursor: pointer; }
+.done-item:hover { background: var(--surface); }
+.done-item .ok { color: #22C55E; flex: none; margin-top: 2px; }
+.done-item .time { font-size: 11.5px; flex: none; margin-top: 1px; }
