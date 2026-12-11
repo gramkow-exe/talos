@@ -1,10 +1,10 @@
 // Automação (tab): scheduled agents/flows with next run, enable/disable, "Executar agora", approvals,
 // recent runs and integrations. Live data comes from the Mac; offline it falls back to the replica.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Button, Card, Empty, Screen, SectionHeader } from '@/components/ui';
+import { Button, Card, Empty, Screen, SectionHeader, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { Icon } from '@/components/Icon';
 import { useQuery } from '@/lib/store';
@@ -16,9 +16,11 @@ import { ymdLocal } from '@/lib/dates';
 
 
 export interface Automation {
-  id: string; kind: 'agent' | 'flow'; name: string; description: string; icon: string | null; enabled: boolean;
+  id: string; kind: 'agent' | 'flow' | 'system'; name: string; description: string; icon: string | null; enabled: boolean;
   triggers: { type: string; label: string }[]; schedules: { cron: string; timezone: string | null; next: string[] }[];
   nextRun: string | null; lastRun: { id: string; status: string; at: string; error: string | null } | null;
+  /** Built-in (kind 'system') automations: items waiting and items done. */
+  pending?: number; processed?: number;
 }
 export interface IntegrationInfo { id: string; name: string; type: string; status: string; info: string | null }
 
@@ -38,8 +40,9 @@ export default function AutomationTab() {
   const offline = !!autos.error;
   // Offline: show what the replica has (no schedule/next run info).
   const items: Automation[] = autos.data.length ? autos.data : local.map((x) => ({ ...x, enabled: !!x.enabled, triggers: [], schedules: [], nextRun: null, lastRun: null }));
-  const scheduled = items.filter((a) => a.schedules.length);
-  const others = items.filter((a) => !a.schedules.length);
+  const system = items.filter((a) => a.kind === 'system');
+  const scheduled = items.filter((a) => a.kind !== 'system' && a.schedules.length);
+  const others = items.filter((a) => a.kind !== 'system' && !a.schedules.length);
   const decisions = approvals.data.filter((a) => a.kind !== 'result');
   const reload = () => { autos.reload(); runs.reload(); approvals.reload(); integrations.reload(); };
 
@@ -56,6 +59,13 @@ export default function AutomationTab() {
         <Card>
           <SectionHeader title="Aguardando você" count={decisions.length} accent />
           {decisions.map((a) => <ApprovalCard key={a.id} a={a} onDone={reload} />)}
+        </Card>
+      )}
+
+      {system.length > 0 && (
+        <Card>
+          <SectionHeader title="Automáticas" count={system.length} />
+          {system.map((a, i) => <AutomationRow key={a.id} a={a} last={i === system.length - 1} onChanged={reload} disabled={offline} />)}
         </Card>
       )}
 
@@ -100,19 +110,26 @@ export function AutomationRow({ a, last, onChanged, disabled }: { a: Automation;
   };
   const run = async () => {
     setRunning(true);
-    try { const r = await runNow(a.id); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); onChanged(); if (r?.id) router.push(`/run/${r.id}`); }
+    try {
+      const r: any = await runNow(a.id); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); onChanged();
+      if (r?.id) router.push(`/run/${r.id}`);
+      else if (a.kind === 'system') Alert.alert(a.name, r?.queued ? `${r.queued} áudio${r.queued > 1 ? 's' : ''} na fila do Mac.` : 'Nenhum áudio pendente.');
+    }
     catch (e: any) { Alert.alert(`Não foi possível executar “${a.name}”`, e?.message ?? String(e)); }
     finally { setRunning(false); }
   };
-  const color = a.kind === 'agent' ? palette.purple : palette.teal;
-  const sub = [
+  const color = a.kind === 'agent' ? palette.purple : a.kind === 'system' ? t.accent : palette.teal;
+  const sub = a.kind === 'system' ? [
+    'Ao gravar áudio',
+    !enabled ? 'pausado' : a.pending ? `${a.pending} na fila` : 'em dia',
+  ].join(' · ') : [
     a.kind === 'agent' ? 'Agente' : 'Fluxo',
     a.nextRun ? `próxima ${whenLabel(a.nextRun)}` : a.schedules.length && !enabled ? 'pausado' : a.triggers.map((x) => x.label).join(', ') || null,
   ].filter(Boolean).join(' · ');
   return (
     <Pressable onPress={() => router.push(`/automation/${a.id}`)} style={({ pressed }) => [styles.item, { backgroundColor: pressed ? t.surface : t.card }, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.divider }]}>
       <View style={[styles.itemIcon, { backgroundColor: color + '1F' }]}>
-        {a.icon && !/^[a-z.-]+$/.test(a.icon) ? <Text style={{ fontSize: 16 }}>{a.icon}</Text> : <Icon name={a.kind === 'agent' ? 'sparkles' : 'flow'} size={16} color={color} />}
+        {a.icon && !/^[a-z.-]+$/.test(a.icon) ? <Text style={{ fontSize: 16 }}>{a.icon}</Text> : <Icon name={a.kind === 'agent' ? 'sparkles' : a.kind === 'system' ? 'waveform' : 'flow'} size={16} color={color} />}
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ color: enabled ? t.text : t.textMuted, fontSize: 16, fontWeight: '600' }} numberOfLines={1}>{a.name}</Text>
@@ -127,7 +144,7 @@ export function AutomationRow({ a, last, onChanged, disabled }: { a: Automation;
       <Pressable onPress={run} disabled={running || disabled} hitSlop={6} style={({ pressed }) => [styles.runBtn, { backgroundColor: t.accentSoft, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}>
         {running ? <ActivityIndicator size="small" color={t.accent} /> : <Icon name="play" size={12} color={t.accent} />}
       </Pressable>
-      <Switch value={enabled} onValueChange={toggle} disabled={disabled} trackColor={{ true: t.accent }} />
+      <Toggle value={enabled} onValueChange={toggle} disabled={disabled} />
     </Pressable>
   );
 }
@@ -205,7 +222,7 @@ function FieldInput({ f, value, onChange }: { f: Field; value: any; onChange: (v
   return (
     <View style={{ gap: 6 }}>
       <Text style={{ color: t.textMuted, fontSize: 13, fontWeight: '600' }}>{f.label}{f.required ? ' *' : ''}</Text>
-      {f.type === 'boolean' ? <Switch value={!!value} onValueChange={onChange} trackColor={{ true: t.accent }} />
+      {f.type === 'boolean' ? <Toggle value={!!value} onValueChange={onChange} style={{ alignSelf: 'flex-start' }} />
         : f.type === 'select' && f.options ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {f.options.map((o) => <Pressable key={o.value} onPress={() => onChange(o.value)} style={[styles.opt, { backgroundColor: value === o.value ? t.accent : t.surface }]}><Text style={{ color: value === o.value ? '#fff' : t.text, fontWeight: '600' }}>{o.label}</Text></Pressable>)}

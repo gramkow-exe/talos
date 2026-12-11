@@ -1,11 +1,11 @@
 // Task detail sheet: title, done, priority, due date/time, repeat, reminder, list, tags, subtasks, notes.
 import { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { fromYmd } from '@talos/ui';
-import { Card, Chip, Empty, Pill } from '@/components/ui';
+import { Card, Chip, Empty, Pill, Toggle } from '@/components/ui';
 import { Checkbox, TaskRow, toggleWithHaptic } from '@/components/TaskRow';
 import { DateField } from '@/components/DateField';
 import { Icon, type IconName } from '@/components/Icon';
@@ -115,7 +115,7 @@ export default function TaskDetail() {
 
         <Field icon="bell" color={palette.yellow} label="Lembrete">
           <View style={styles.pickers}>
-            <Switch value={!!reminderAt} trackColor={{ true: t.accent }} onValueChange={(on) => setTaskReminder(id, on ? defaultReminder() : null)} />
+            <Toggle value={!!reminderAt} onValueChange={(on) => setTaskReminder(id, on ? defaultReminder() : null)} />
             {reminderAt ? <>
               <DateField mode="date" value={reminderAt} onChange={(d) => { const n = new Date(reminderAt); n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate()); setTaskReminder(id, n); }} />
               <DateField mode="time" value={reminderAt} onChange={(d) => { const n = new Date(reminderAt); n.setHours(d.getHours(), d.getMinutes(), 0, 0); setTaskReminder(id, n); }} />

@@ -22,6 +22,13 @@ test('keyBetween edge cases', () => {
   }
 });
 
+test('keyBetween appending at the end stays short', () => {
+  let last: string | null = null;
+  for (let i = 0; i < 500; i++) { const k = keyBetween(last, null); if (last) assert.ok(k > last); last = k; }
+  assert.ok(last!.length < 100, `ord cresceu para ${last!.length} chars`);
+  assert.equal(keyBetween('zzz', null).length, 4);
+});
+
 test('HLC is monotonic and merges remote clocks', () => {
   let t = 1000;
   const a = new Clock('a', () => t), b = new Clock('b', () => t);

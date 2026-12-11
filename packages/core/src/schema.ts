@@ -247,6 +247,11 @@ export const MIGRATIONS_V2: string[] = [
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   INSERT INTO meta (key, value) VALUES ('seq', '0');
   `,
+  // 2: bullet-point summary of audio items, written by the Mac's "Áudios → transcrição + resumo" automation.
+  `
+  ALTER TABLE attachments ADD COLUMN summary TEXT;
+  ALTER TABLE attachments ADD COLUMN summary_status TEXT;
+  `,
 ];
 
 /** Mac-only tables (execution state, secrets references, devices). Not replicated. */

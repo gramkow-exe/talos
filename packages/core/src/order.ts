@@ -23,7 +23,8 @@ export function keyBetween(a: string | null, b: string | null): string {
       const d = val(rest[j], 0);
       if (d < BASE - 1) {
         const up = Math.floor((d + BASE) / 2);
-        return out + rest.slice(0, j) + DIGITS[up === d ? d + 1 : up];
+        // `out` already holds rest[0..j) (appended below), so only the new digit goes on.
+        return out + DIGITS[up === d ? d + 1 : up];
       }
       out += rest[j];
     }

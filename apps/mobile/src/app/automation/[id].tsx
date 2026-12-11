@@ -1,9 +1,9 @@
 // One agent/flow: schedule and next runs, on/off, "Executar agora" and its run history (results).
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Button, Card, Empty, SectionHeader } from '@/components/ui';
+import { Button, Card, Empty, SectionHeader, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { runNow, useRemote, type Run } from '@/lib/automation';
 import { useTheme } from '@/lib/theme';
@@ -26,7 +26,11 @@ export default function AutomationDetail() {
   };
   const run = async () => {
     setRunning(true);
-    try { const r = await runNow(id); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); runs.reload(); if (r?.id) router.push(`/run/${r.id}`); }
+    try {
+      const r: any = await runNow(id); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); runs.reload(); autos.reload();
+      if (r?.id) router.push(`/run/${r.id}`);
+      else if (a?.kind === 'system') Alert.alert(a.name, r?.queued ? `${r.queued} áudio${r.queued > 1 ? 's' : ''} na fila do Mac.` : 'Nenhum áudio pendente.');
+    }
     catch (e: any) { Alert.alert('Não foi possível executar', e?.message ?? String(e)); }
     finally { setRunning(false); }
   };
@@ -51,12 +55,12 @@ export default function AutomationDetail() {
         <Card>
           <View style={styles.head}>
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ color: t.textMuted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 }}>{a.kind === 'agent' ? 'Agente' : 'Fluxo'}</Text>
+              <Text style={{ color: t.textMuted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 }}>{a.kind === 'agent' ? 'Agente' : a.kind === 'system' ? 'Automação embutida' : 'Fluxo'}</Text>
               {a.description ? <Text style={{ color: t.text, fontSize: 15, lineHeight: 21 }}>{a.description}</Text> : null}
               <Text style={{ color: t.textMuted, fontSize: 13 }}>Gatilhos: {a.triggers.map((x) => x.label).join(', ') || '—'}</Text>
             </View>
             <View style={{ alignItems: 'center', gap: 4 }}>
-              <Switch value={enabled} onValueChange={toggle} trackColor={{ true: t.accent }} />
+              <Toggle value={enabled} onValueChange={toggle} />
               <Text style={{ color: t.textFaint, fontSize: 11 }}>{enabled ? 'Ativo' : 'Pausado'}</Text>
             </View>
           </View>
@@ -73,11 +77,22 @@ export default function AutomationDetail() {
           </View>
         </Card>
 
+        {a.kind === 'system' ? (
+          <Card>
+            <SectionHeader title="Situação" />
+            <View style={styles.stats}>
+              <View style={styles.stat}><Text style={[styles.statNum, { color: t.text }]}>{a.processed ?? 0}</Text><Text style={{ color: t.textMuted, fontSize: 13 }}>áudios resumidos</Text></View>
+              <View style={styles.stat}><Text style={[styles.statNum, { color: a.pending ? t.accent : t.text }]}>{a.pending ?? 0}</Text><Text style={{ color: t.textMuted, fontSize: 13 }}>na fila</Text></View>
+            </View>
+            <Text style={{ color: t.textFaint, fontSize: 12, paddingHorizontal: 16, paddingBottom: 12 }}>Transcrição com whisper.cpp e resumo com o Claude Code, ambos no Mac. Gravou sem conexão? O áudio sobe na próxima sincronização e entra na fila sozinho.</Text>
+          </Card>
+        ) : (
         <Card>
           <SectionHeader title="Execuções" count={runs.data.length || undefined} />
           {runs.data.length === 0 ? <Empty icon="clock" title="Nenhuma execução ainda" /> : null}
           {runs.data.map((r, i) => <RunRow key={r.id} r={r} last={i === runs.data.length - 1} />)}
         </Card>
+        )}
         {a.lastRun?.error ? <Text style={{ color: t.danger, fontSize: 13, paddingHorizontal: 8 }}>Último erro: {a.lastRun.error}</Text> : null}
       </ScrollView>
     </>
@@ -86,5 +101,8 @@ export default function AutomationDetail() {
 
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', gap: 12, padding: 14 },
+  stats: { flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 10, gap: 12 },
+  stat: { flex: 1, gap: 2 },
+  statNum: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   sched: { gap: 4, paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth },
 });

@@ -1,7 +1,7 @@
 // Every write to a synced table goes through here: it stamps HLC clocks per field, bumps the
 // server change counter (`seq`) and publishes `data.changed`, so phones can pull exactly what changed.
 import type { DatabaseSync } from 'node:sqlite';
-import { Clock, SYNCED_TABLES, type Mutation } from '@talos/core';
+import { Clock, SYNCED_TABLES, keysBetween, uuidv7, type Mutation } from '@talos/core';
 import { bus } from '../events.ts';
 
 type Row = Record<string, any>;
@@ -149,5 +149,26 @@ export class DataRepo {
   /** Applies a batch of local mutations (e.g. from core domain helpers) atomically. */
   applyLocal(ms: Mutation[]): ApplyResult[] {
     return this.tx(() => ms.map((m) => this.apply({ ...m, hlc: this.clock.tick() })));
+  }
+
+  /**
+   * An old keyBetween bug doubled the `ord` key on every append at the end of a list (17 MB keys,
+   * uploads too big to save). Re-keys every sibling group holding an oversized key, keeping the order.
+   */
+  repairLongOrds(maxLen = 200): number {
+    const GROUPS: Record<string, string[]> = { tasks: ['list_id', 'parent_id'], blocks: ['note_id', 'parent_id'], lists: ['folder_id'], folders: ['parent_id'], favorites: [], saved_views: [] };
+    const ms: Mutation[] = [];
+    for (const [table, by] of Object.entries(GROUPS)) {
+      if (!SYNCED.has(table) || !this.columns(table).has('ord')) continue;
+      const bad = this.db.prepare(`SELECT DISTINCT ${by.length ? by.join(', ') : '1 AS one'} FROM ${table} WHERE length(ord) > ?`).all(maxLen) as Row[];
+      for (const g of bad) {
+        const where = by.length ? by.map((c) => `${c} IS ?`).join(' AND ') : '1';
+        const sibs = this.db.prepare(`SELECT id, ord FROM ${table} WHERE ${where} ORDER BY ord, id`).all(...by.map((c) => g[c] ?? null)) as Row[];
+        const keys = keysBetween(null, null, sibs.length);
+        sibs.forEach((r, i) => { if (r.ord !== keys[i]) ms.push({ mid: uuidv7(), table, id: r.id, op: 'upsert', fields: { ord: keys[i] } }); });
+      }
+    }
+    if (ms.length) this.applyLocal(ms);
+    return ms.length;
   }
 }

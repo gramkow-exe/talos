@@ -7,7 +7,7 @@ import { Card, Empty, HeaderButton, Pill, Screen, SectionHeader } from '@/compon
 import { Icon } from '@/components/Icon';
 import { Prompt } from '@/components/Prompt';
 import { useQuery } from '@/lib/store';
-import { folders, notes } from '@/lib/queries';
+import { audioQueue, audioStage, folders, notes, summaryTopics as firstTopics } from '@/lib/queries';
 import { createFolder, createNote } from '@/lib/actions';
 import { dayLabel } from '@talos/ui';
 import { ymdLocal } from '@/lib/dates';
@@ -27,6 +27,7 @@ export default function Notes() {
   const switchKind = (k: 'notes' | 'audio') => { lastKind = k; setKind(k); };
   const fs = useQuery(() => folders());
   const list = useQuery(() => notes({ folderId: q ? undefined : folder, q: q.trim() || undefined, kind }), [folder, q, kind]);
+  const queue = useQuery(() => (kind === 'audio' ? audioQueue() : 0), [kind]);
   const counts = useQuery(() => {
     const m: Record<string, number> = {};
     for (const n of notes({ kind })) if (n.folder_id) m[n.folder_id] = (m[n.folder_id] ?? 0) + 1;
@@ -66,6 +67,16 @@ export default function Notes() {
           <Icon name="search" size={15} color={t.chromeMuted} />
           <TextInput value={q} onChangeText={setQ} placeholder={kind === 'audio' ? 'Buscar nos áudios (nome ou transcrição)' : 'Buscar nas notas'} placeholderTextColor={t.chromeMuted} style={[styles.searchInput, { color: t.chromeText }]} clearButtonMode="while-editing" />
         </View>
+        {kind === 'audio' && (
+          <Pressable onPress={() => router.push('/automation/builtin:audio-summary')} style={[styles.auto, { backgroundColor: t.chromeHover }]}>
+            <Icon name="sparkles" size={14} color={t.accent} />
+            <Text style={{ color: t.chromeText, fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>
+              {queue ? `${queue} áudio${queue > 1 ? 's' : ''} na fila do Mac` : 'Transcrição e resumo automáticos'}
+            </Text>
+            <Text style={{ color: t.chromeMuted, fontSize: 12 }}>{queue ? 'processa ao sincronizar' : 'pelo Mac'}</Text>
+            <Icon name="chevronRight" size={11} color={t.chromeMuted} />
+          </Pressable>
+        )}
       </>}>
       {!q && (
         <Card>
@@ -91,9 +102,7 @@ export default function Notes() {
                 {n.audio_ms ? <Text style={[styles.noteDate, { color: t.textMuted }]}>{fmtDur(n.audio_ms)}</Text> : null}
                 <Text style={[styles.noteDate, { color: t.textFaint }]}>{updated(n)}</Text>
               </View>
-              {n.kind === 'audio'
-                ? <Text style={[styles.preview, { color: n.audio_transcript ? t.textMuted : t.textFaint }]} numberOfLines={2}>{n.audio_transcript || (n.audio_status === 'running' ? 'Transcrevendo no Mac…' : n.audio_status === 'unavailable' ? 'Sem transcrição' : 'Aguardando o Mac para transcrever')}</Text>
-                : n.preview ? <Text style={[styles.preview, { color: t.textMuted }]} numberOfLines={2}>{String(n.preview).replace(/[*_`#>\[\]]/g, '')}</Text> : null}
+              {n.kind === 'audio' ? <AudioPreview n={n} /> : n.preview ? <Text style={[styles.preview, { color: t.textMuted }]} numberOfLines={2}>{String(n.preview).replace(/[*_`#>\[\]]/g, '')}</Text> : null}
               {n.folder_name && folder === undefined ? <Pill label={n.folder_name} icon="folder" style={{ alignSelf: 'flex-start', marginTop: 4 }} /> : null}
             </View>
           </Pressable>
@@ -101,6 +110,34 @@ export default function Notes() {
       </Card>
       <Prompt visible={newFolder} title="Nova pasta" placeholder="Nome da pasta" onCancel={() => setNewFolder(false)} onSubmit={(name) => { setNewFolder(false); setFolder(createFolder(name, typeof folder === 'string' ? folder : null)); }} />
     </Screen>
+  );
+}
+
+function AudioPreview({ n }: { n: any }) {
+  const { t } = useTheme();
+  const stage = audioStage(n);
+  const topics = n.audio_summary ? firstTopics(n.audio_summary) : [];
+  if (topics.length) return (
+    <View style={{ gap: 2, marginTop: 2 }}>
+      {topics.slice(0, 2).map((x, i) => (
+        <View key={i} style={{ flexDirection: 'row', gap: 6 }}>
+          <Text style={{ color: t.accent, fontSize: 14, lineHeight: 19 }}>•</Text>
+          <Text style={[styles.preview, { color: t.textMuted, flex: 1 }]} numberOfLines={1}>{x}</Text>
+        </View>
+      ))}
+      {topics.length > 2 ? <Text style={{ color: t.textFaint, fontSize: 12, marginLeft: 12 }}>+{topics.length - 2} tópico{topics.length > 3 ? 's' : ''}</Text> : null}
+    </View>
+  );
+  return (
+    <View style={{ gap: 3 }}>
+      {n.audio_transcript ? <Text style={[styles.preview, { color: t.textMuted }]} numberOfLines={2}>{n.audio_transcript}</Text> : null}
+      {stage ? (
+        <View style={styles.stage}>
+          <Icon name={stage.startsWith('Falha') || stage.includes('indisponível') ? 'warning' : stage.startsWith('Aguardando') ? 'cloudOff' : 'sparkles'} size={11} color={stage.startsWith('Falha') ? t.danger : t.textFaint} />
+          <Text style={{ color: stage.startsWith('Falha') ? t.danger : t.textFaint, fontSize: 12.5 }} numberOfLines={1}>{stage}</Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -125,6 +162,8 @@ const styles = StyleSheet.create({
   segBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', height: 34, borderRadius: 9 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 4, marginBottom: 12, paddingHorizontal: 12, height: 40, borderRadius: 12 },
   searchInput: { flex: 1, fontSize: 16 },
+  auto: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 4, marginTop: -4, marginBottom: 12, paddingHorizontal: 12, height: 36, borderRadius: 12 },
+  stage: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   folder: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 16, height: 40, marginHorizontal: 6, borderRadius: 10 },
   folderText: { flex: 1, fontSize: 15 },
   note: { paddingLeft: 16 },

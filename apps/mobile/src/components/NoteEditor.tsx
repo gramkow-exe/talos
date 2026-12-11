@@ -1,7 +1,7 @@
 // Native block editor: one TextInput per block. Enter splits, Backspace at the start merges (or turns a
 // list item back into text), toolbar converts types and indents. Task blocks are bound to real tasks.
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { InputAccessoryView, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, InputAccessoryView, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
@@ -12,7 +12,7 @@ import { convert, flatten, indent, insertAfter, LIST_TYPES, mergeInto, outdent, 
 import { fileSource } from '@/lib/api';
 import { localAttachmentUri } from '@/lib/uploads';
 import { useQuery } from '@/lib/store';
-import { attachment } from '@/lib/queries';
+import { attachment, audioStage, summaryTopics } from '@/lib/queries';
 import { one } from '@/lib/db';
 
 const ACCESSORY = 'talos-block-toolbar';
@@ -264,11 +264,12 @@ export function AudioBlock({ b, attachmentId }: { b?: B; attachmentId?: string }
   const st = useAudioPlayerStatus(player);
   const duration = st.duration || (att?.duration_ms ? att.duration_ms / 1000 : 0);
   const progress = duration ? Math.min(1, st.currentTime / duration) : 0;
-  const status = !att ? null
-    : att.transcript_status === 'done' || att.transcript ? null
-    : att.upload_status !== 'done' ? (upload?.status === 'pending' ? 'Aguardando o Mac para enviar…' : 'Enviando…')
-    : att.transcript_status === 'pending' || att.transcript_status === 'running' ? 'Transcrevendo no Mac…'
-    : att.transcript_status === 'error' ? 'Falha na transcrição' : null;
+  const [showTranscript, setShowTranscript] = useState(false);
+  const status = !att ? null : att.upload_status !== 'done' && upload?.status !== 'pending' ? 'Enviando…'
+    : audioStage({ audio_upload: att.upload_status, audio_status: att.transcript_status, audio_summary_status: att.summary_status, audio_transcript: att.transcript });
+  const topics = att?.summary ? summaryTopics(att.summary) : [];
+  // The voice-task clip has no note, so it never gets a summary; only notes do.
+  const summarised = att?.owner_type === 'note';
   return (
     <View style={[styles.audio, { backgroundColor: t.surface }]}>
       <View style={styles.audioTop}>
@@ -284,8 +285,32 @@ export function AudioBlock({ b, attachmentId }: { b?: B; attachmentId?: string }
           </View>
         </View>
       </View>
-      {att?.transcript ? <Text selectable style={[styles.transcript, { color: t.text }]}>{att.transcript}</Text> : null}
-      {status ? <Text style={{ color: t.textFaint, fontSize: 13 }}>{status}</Text> : null}
+      {topics.length > 0 && (
+        <View style={[styles.summary, { backgroundColor: t.card }]}>
+          <View style={styles.summaryHead}><Icon name="sparkles" size={12} color={t.accent} /><Text style={[styles.summaryLabel, { color: t.accent }]}>RESUMO</Text></View>
+          {topics.map((x, i) => (
+            <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
+              <Text style={{ color: t.accent, fontSize: 15, lineHeight: 21 }}>•</Text>
+              <Text selectable style={[styles.transcript, { color: t.text, flex: 1, fontWeight: x.startsWith('Pendência:') ? '600' : '400' }]}>{x}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {att?.transcript ? (topics.length ? (
+        <>
+          <Pressable onPress={() => setShowTranscript((v) => !v)} hitSlop={6} style={styles.summaryHead}>
+            <Icon name={showTranscript ? 'chevronDown' : 'chevronRight'} size={11} color={t.textMuted} />
+            <Text style={[styles.summaryLabel, { color: t.textMuted }]}>TRANSCRIÇÃO</Text>
+          </Pressable>
+          {showTranscript ? <Text selectable style={[styles.transcript, { color: t.text }]}>{att.transcript}</Text> : null}
+        </>
+      ) : <Text selectable style={[styles.transcript, { color: t.text }]}>{att.transcript}</Text>) : null}
+      {status && (summarised || att?.transcript_status !== 'done') ? (
+        <View style={styles.summaryHead}>
+          {status.endsWith('…') ? <ActivityIndicator size="small" color={t.textFaint} style={{ transform: [{ scale: 0.7 }], width: 14, height: 14 }} /> : null}
+          <Text style={{ color: status.startsWith('Falha') ? t.danger : t.textFaint, fontSize: 13 }}>{status}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -305,6 +330,9 @@ const styles = StyleSheet.create({
   track: { height: 4, borderRadius: 2, overflow: 'hidden' },
   trackFill: { height: 4 },
   transcript: { fontSize: 15, lineHeight: 21 },
+  summary: { borderRadius: 12, padding: 12, gap: 6 },
+  summaryHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  summaryLabel: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.6 },
   toolbar: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, height: 46 },
   toolbarInner: { alignItems: 'center', paddingHorizontal: 6, gap: 2 },
   toolBtn: { height: 36, minWidth: 38, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },

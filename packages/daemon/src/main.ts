@@ -23,6 +23,7 @@ import { BrainV2 } from './v2/brain.ts';
 import { ReminderServiceV2 } from './v2/reminders.ts';
 import { Devices } from './v2/devices.ts';
 import { Transcriber } from './v2/transcribe.ts';
+import { AudioSummaries } from './v2/audioSummary.ts';
 import { registerV2Routes } from './v2/routes.ts';
 import { Bonjour, REMOTE_PORT, remoteAllowed } from './v2/net.ts';
 import { pruneAppliedMutations } from './v2/sync.ts';
@@ -48,6 +49,8 @@ async function main() {
     log.info(`talosd iniciando (pid ${process.pid}, schema v2, db ${DB_V2_PATH})`);
     const brain = new BrainV2(repo, { defaultTime: () => store.getSetting('brain.defaultTime', '09:00') });
     brain.ensureInbox();
+    const reKeyed = repo.repairLongOrds();
+    if (reKeyed) log.info(`ordem reparada em ${reKeyed} itens (chaves de ordenação gigantes)`);
     // Fresh install: a private, random ntfy topic (never a shared default).
     if (store.getSetting<any>('ntfy', null) === null) store.setSetting('ntfy', { enabled: true, server: 'https://ntfy.sh', topic: `talos-${randomBytes(9).toString('base64url')}`, priority: 4 });
     await firstRun(store);
@@ -58,6 +61,8 @@ async function main() {
     const chats = new ChatService(store);
     const devices = new Devices(db);
     const transcriber = new Transcriber(repo);
+    const audioSummaries = new AudioSummaries(store, repo);
+    transcriber.onTranscribed = () => audioSummaries.kick();
     const reminders = new ReminderServiceV2(brain, store);
     const bonjour = new Bonjour();
     const lanEnabled = () => store.getSetting('remote.lan', false);
@@ -75,11 +80,12 @@ async function main() {
     api = new Api(store, engine, triggers, token, chats, null, {
       devices, remotePort: REMOTE_PORT,
       remoteAllowed: (addr) => remoteAllowed(addr, lanEnabled()),
-      register: (add) => registerV2Routes(add, { repo, brain, devices, store, engine, transcriber, lanEnabled, bus }),
+      register: (add) => registerV2Routes(add, { repo, brain, devices, store, engine, transcriber, audioSummaries, lanEnabled, bus }),
     });
     startServices = () => {
       reminders.start(); stops.push(() => reminders.stop());
       transcriber.start(); stops.push(() => transcriber.stop());
+      audioSummaries.start(); stops.push(() => audioSummaries.stop());
       const calendar = calendarHub(repo); calendar.start(); stops.push(() => calendar.stop());
       void api.listenRemote();
       if (lanEnabled()) { bonjour.start(); stops.push(() => bonjour.stop()); }

@@ -2,7 +2,8 @@
 import { type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Animated } from 'react-native';
 import { pill, radius, useTheme } from '@/lib/theme';
 import { syncStatus, syncNow } from '@/lib/sync';
 import { Icon, type IconName } from './Icon';
@@ -14,10 +15,14 @@ export function Screen({ title, subtitle, right, children, refreshable = true, c
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = async () => { setRefreshing(true); await syncNow(); setRefreshing(false); };
+  // The scroll view starts below the status bar/Dynamic Island. Relying on iOS's automatic content inset
+  // broke when the content shrank (e.g. Notas → Áudios): RN clamps the offset to 0 and the header slid
+  // under the camera.
   return (
+    <View style={{ flex: 1, backgroundColor: t.chrome, paddingTop: insets.top }}>
     <ScrollView
       style={{ flex: 1, backgroundColor: t.chrome }}
-      contentContainerStyle={[{ paddingTop: Platform.OS === 'ios' ? 8 : insets.top + 8, paddingBottom: insets.bottom + 120, paddingHorizontal: 12 }, contentStyle]}
+      contentContainerStyle={[{ paddingTop: 8, paddingBottom: insets.bottom + 120, paddingHorizontal: 12 }, contentStyle]}
       keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="never"
       refreshControl={refreshable ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.chromeMuted} /> : undefined}
@@ -30,6 +35,7 @@ export function Screen({ title, subtitle, right, children, refreshable = true, c
       {header}
       {children}
     </ScrollView>
+    </View>
   );
 }
 
@@ -147,6 +153,8 @@ export const styles = StyleSheet.create({
   subtitle: { flex: 1, fontSize: 14, fontWeight: '600' },
   titleRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  toggle: { width: 50, height: 30, borderRadius: 15, justifyContent: 'center' },
+  knob: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
   syncBadge: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, minWidth: 26, height: 26, borderRadius: 13 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   syncText: { fontSize: 11, fontWeight: '600' },
@@ -169,3 +177,21 @@ export const styles = StyleSheet.create({
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, height: 48, borderRadius: 14, paddingHorizontal: 18 },
   buttonText: { fontSize: 16, fontWeight: '700' },
 });
+
+/** On/off switch drawn in RN. The native UISwitch on iOS 26 is larger than the size RN lays out for it,
+ *  so it rendered off-centre in rows; this one has a fixed box and always sits where flexbox puts it. */
+export function Toggle({ value, onValueChange, disabled, style }: { value: boolean; onValueChange: (v: boolean) => void; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
+  const { t } = useTheme();
+  const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
+  useEffect(() => { Animated.spring(anim, { toValue: value ? 1 : 0, useNativeDriver: false, speed: 22, bounciness: 4 }).start(); }, [value]);
+  const bg = anim.interpolate({ inputRange: [0, 1], outputRange: [t.border, t.accent] });
+  const x = anim.interpolate({ inputRange: [0, 1], outputRange: [2, 22] });
+  return (
+    <Pressable onPress={() => onValueChange(!value)} disabled={disabled} hitSlop={8} accessibilityRole="switch" accessibilityState={{ checked: value, disabled }}
+      style={[{ opacity: disabled ? 0.45 : 1 }, style]}>
+      <Animated.View style={[styles.toggle, { backgroundColor: bg }]}>
+        <Animated.View style={[styles.knob, { transform: [{ translateX: x }] }]} />
+      </Animated.View>
+    </Pressable>
+  );
+}

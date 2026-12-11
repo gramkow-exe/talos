@@ -35,6 +35,8 @@ export class Transcriber {
   private repo: DataRepo;
   private busy = false;
   private timer: NodeJS.Timeout | null = null;
+  /** Called after each finished transcript (the audio summary automation chains on it). */
+  onTranscribed: (attachmentId: string) => void = () => {};
   constructor(repo: DataRepo) { this.repo = repo; }
 
   start(intervalMs = 30_000) {
@@ -61,6 +63,7 @@ export class Transcriber {
           const text = await transcribe(binary, model, filePath(a.id));
           this.repo.upsert('attachments', a.id, { transcript: text, transcript_status: 'done' });
           log.info(`áudio transcrito: ${a.filename} (${text.length} caracteres)`);
+          this.onTranscribed(a.id);
         } catch (e: any) {
           this.repo.upsert('attachments', a.id, { transcript_status: 'error' });
           log.warn(`falha ao transcrever ${a.filename}: ${e.message}`);

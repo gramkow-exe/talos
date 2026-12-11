@@ -81,20 +81,38 @@ export function notes(opts: { folderId?: string | null; q?: string; kind?: 'audi
   else if (opts.kind === 'notes') where.push(`n.kind != 'audio'`);
   if (opts.folderId !== undefined) { if (opts.folderId === null) where.push('n.folder_id IS NULL'); else { where.push('n.folder_id = ?'); params.push(opts.folderId); } }
   if (opts.q) {
-    where.push(`(n.title LIKE ? OR EXISTS (SELECT 1 FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.content LIKE ?) OR EXISTS (SELECT 1 FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.deleted_at IS NULL AND a.transcript LIKE ?))`);
-    params.push(`%${opts.q}%`, `%${opts.q}%`, `%${opts.q}%`);
+    where.push(`(n.title LIKE ? OR EXISTS (SELECT 1 FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.content LIKE ?) OR EXISTS (SELECT 1 FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.deleted_at IS NULL AND (a.transcript LIKE ? OR a.summary LIKE ?)))`);
+    params.push(...Array(4).fill(`%${opts.q}%`));
   }
   return all<Row>(`SELECT n.*, f.name AS folder_name,
       (SELECT group_concat(json_extract(b.content, '$.text'), ' ') FROM (SELECT content FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.parent_id IS NULL ORDER BY b.ord LIMIT 4) b) AS preview,
-      (SELECT a.duration_ms FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.kind = 'audio' AND a.deleted_at IS NULL LIMIT 1) AS audio_ms,
-      (SELECT a.transcript FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.kind = 'audio' AND a.deleted_at IS NULL LIMIT 1) AS audio_transcript,
-      (SELECT a.transcript_status FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.kind = 'audio' AND a.deleted_at IS NULL LIMIT 1) AS audio_status
-    FROM notes n LEFT JOIN folders f ON f.id = n.folder_id WHERE ${where.join(' AND ')} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT 300`, ...params);
+      a.duration_ms AS audio_ms, a.transcript AS audio_transcript, a.transcript_status AS audio_status,
+      a.summary AS audio_summary, a.summary_status AS audio_summary_status, a.upload_status AS audio_upload
+    FROM notes n LEFT JOIN folders f ON f.id = n.folder_id
+    LEFT JOIN attachments a ON a.id = (SELECT x.id FROM attachments x WHERE x.owner_type = 'note' AND x.owner_id = n.id AND x.kind = 'audio' AND x.deleted_at IS NULL LIMIT 1)
+    WHERE ${where.join(' AND ')} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT 300`, ...params);
 }
 export const note = (id: string) => one<Row>('SELECT * FROM notes WHERE id = ?', id);
 export function blocks(noteId: string): Row[] {
   return all<Row>('SELECT * FROM blocks WHERE note_id = ? AND deleted_at IS NULL ORDER BY ord', noteId);
 }
+/** Audio items the Mac still has to transcribe/summarise (shown as a queue on the Áudios screen). */
+export const audioQueue = () => (one<Row>(`SELECT count(*) AS n FROM attachments a JOIN notes n ON n.id = a.owner_id
+  WHERE a.kind = 'audio' AND a.owner_type = 'note' AND a.deleted_at IS NULL AND n.deleted_at IS NULL
+  AND (a.summary_status IS NULL OR a.summary_status IN ('pending', 'running'))
+  AND (a.transcript_status IS NULL OR a.transcript_status IN ('pending', 'running', 'done'))`)?.n as number) ?? 0;
+/** Where an audio item is in the Mac's pipeline (upload → transcript → summary). Null when done. */
+export function audioStage(n: { audio_upload?: string; audio_status?: string; audio_summary_status?: string; audio_transcript?: string }): string | null {
+  if (n.audio_upload && n.audio_upload !== 'done') return 'Aguardando sincronizar com o Mac';
+  if (n.audio_status === 'unavailable') return 'Transcrição indisponível no Mac';
+  if (n.audio_status === 'error') return 'Falha na transcrição';
+  if (n.audio_status !== 'done') return n.audio_status === 'running' ? 'Transcrevendo no Mac…' : 'Na fila para transcrever';
+  if (n.audio_summary_status === 'running') return 'Resumindo no Mac…';
+  if (n.audio_summary_status === 'error') return 'Falha no resumo — tentando de novo';
+  if (!n.audio_summary_status || n.audio_summary_status === 'pending') return 'Na fila para resumir';
+  return null;
+}
+export const summaryTopics = (summary: string) => summary.split('\n').map((l) => l.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
 export const attachment = (id: string) => one<Row>('SELECT * FROM attachments WHERE id = ?', id);
 
 export interface SearchHit { type: 'task' | 'note' | 'event' | 'list'; id: string; title: string; subtitle: string | null; noteId?: string }

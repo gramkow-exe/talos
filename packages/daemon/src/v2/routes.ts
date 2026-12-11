@@ -17,6 +17,7 @@ import { ntfySettings, sendNtfy } from '../brain/reminders.ts';
 import { remoteUrls, tailscaleInfo, tailscaleServe, REMOTE_PORT } from './net.ts';
 import { registerCalendarRoutes } from './calendar/routes.ts';
 import { VoiceTasks } from './voice.ts';
+import { AUDIO_SUMMARY_ID, type AudioSummaries } from './audioSummary.ts';
 import { nextRuns } from '../triggers/schedule.ts';
 import { getNodeDef } from '../nodes/index.ts';
 import { testIntegration } from '../integrations/index.ts';
@@ -31,7 +32,7 @@ async function readRaw(req: IncomingMessage, max = 16 * 1024 * 1024): Promise<Bu
   return Buffer.concat(chunks);
 }
 
-export interface V2Deps { repo: DataRepo; brain: BrainV2; devices: Devices; store: Store; engine: Engine; transcriber: Transcriber; lanEnabled: () => boolean; bus?: { publish: (e: any) => void } }
+export interface V2Deps { repo: DataRepo; brain: BrainV2; devices: Devices; store: Store; engine: Engine; transcriber: Transcriber; audioSummaries: AudioSummaries; lanEnabled: () => boolean; bus?: { publish: (e: any) => void } }
 
 export function registerV2Routes(add: Add, d: V2Deps) {
   const { repo, brain, devices, store, engine } = d;
@@ -87,7 +88,7 @@ export function registerV2Routes(add: Add, d: V2Deps) {
   add('POST', '/v2/files/:id/complete', ({ params, body }) => {
     const r = completeUpload(params.id, body?.sha256);
     if (repo.get('attachments', params.id, true)) {
-      repo.upsert('attachments', params.id, { size: r.size, sha256: r.sha256, upload_status: 'done', ...(repo.get('attachments', params.id)?.kind === 'audio' ? { transcript_status: 'pending' } : {}) });
+      repo.upsert('attachments', params.id, { size: r.size, sha256: r.sha256, upload_status: 'done', ...(repo.get('attachments', params.id)?.kind === 'audio' ? { transcript_status: 'pending', summary_status: 'pending' } : {}) });
       d.transcriber.tick().catch(() => {});
     }
     return r;
@@ -141,6 +142,7 @@ export function registerV2Routes(add: Add, d: V2Deps) {
   add('GET', '/v2/runs/:id', ({ params }) => { const r = store.getRun(params.id); if (!r) throw err(404, 'Execução não encontrada'); return { ...r, steps: store.listSteps(r.id) }; }, R);
   add('POST', '/v2/runs/:id/seen', ({ params }) => { store.markSeen([params.id]); return { ok: true }; }, R);
   add('POST', '/v2/run/:id', ({ params, body }) => {
+    if (params.id === AUDIO_SUMMARY_ID) { d.transcriber.tick().then(() => d.audioSummaries.tick(true)).catch(() => {}); return { id: null, queued: d.audioSummaries.pending() }; }
     const f = store.getFlow(params.id);
     if (!f) throw err(404, 'Agente/fluxo não encontrado');
     const node = body?.nodeId ? f.nodes.find((n) => n.id === body.nodeId) : f.nodes.find((n) => n.type === 'trigger.manual') ?? undefined;
@@ -171,8 +173,12 @@ export function registerV2Routes(add: Add, d: V2Deps) {
       lastRun: last ? { id: last.id, status: last.status, at: last.finishedAt ?? last.startedAt ?? last.createdAt, error: last.error } : null,
     };
   };
-  add('GET', '/v2/automations', () => store.listFlows().map(summary).sort((a, b) => (a.nextRun ?? '9') < (b.nextRun ?? '9') ? -1 : 1), R);
+  add('GET', '/v2/automations', () => [d.audioSummaries.summary(), ...store.listFlows().map(summary).sort((a, b) => (a.nextRun ?? '9') < (b.nextRun ?? '9') ? -1 : 1)], R);
   add('PUT', '/v2/automations/:id', ({ params, body }) => {
+    if (params.id === AUDIO_SUMMARY_ID) {
+      if (typeof body?.enabled === 'boolean') d.audioSummaries.setEnabled(body.enabled);
+      return d.audioSummaries.summary();
+    }
     const f = store.getFlow(params.id);
     if (!f) throw err(404, 'Agente/fluxo não encontrado');
     const saved = store.saveFlow({ ...f, ...(typeof body?.enabled === 'boolean' ? { enabled: body.enabled } : {}) });
