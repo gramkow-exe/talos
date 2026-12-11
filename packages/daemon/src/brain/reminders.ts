@@ -4,12 +4,22 @@ import { log } from '../log.ts';
 import type { Store } from '../store.ts';
 import type { BrainStore, Reminder } from './store.ts';
 import { nextOccurrence } from './dates.ts';
+import { randomBytes } from 'node:crypto';
 
 export interface NtfySettings { enabled: boolean; server: string; topic: string; token?: string; priority?: number }
-export const DEFAULT_NTFY: NtfySettings = { enabled: true, server: 'https://ntfy.sh', topic: 'gramkow-exe', priority: 4 };
+export const DEFAULT_NTFY: NtfySettings = { enabled: true, server: 'https://ntfy.sh', topic: '', priority: 4 };
+
+/** ntfy.sh topics are public: anyone who knows the name can read and post. Use an unguessable one per install. */
+export function randomNtfyTopic(): string {
+  return `talos-${randomBytes(12).toString('base64url')}`;
+}
 
 export function ntfySettings(store: Store): NtfySettings {
-  return { ...DEFAULT_NTFY, ...store.getSetting<Partial<NtfySettings>>('ntfy', {}) };
+  const saved = store.getSetting<Partial<NtfySettings>>('ntfy', {});
+  if (saved.topic) return { ...DEFAULT_NTFY, ...saved };
+  const s = { ...DEFAULT_NTFY, ...saved, topic: randomNtfyTopic() };
+  store.setSetting('ntfy', s);
+  return s;
 }
 
 export type Sender = (s: NtfySettings, msg: { title: string; message: string; tags?: string[]; click?: string }) => Promise<void>;

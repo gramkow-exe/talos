@@ -7,16 +7,82 @@ Tarefas, notas, calendário, áudio e **agentes locais** — o Mac é o servidor
 - **App celular** (`apps/mobile`, Expo nativo): réplica SQLite local + fila de envio; instalado por cabo, sem App Store e sem servidor Expo.
 - **Replicável**: clone → `npm run setup` em outro Mac; `npm run ios:install` em outro iPhone; parear pelo QR.
 
-## Instalar num Mac novo
+## Plataformas
 
-Pré-requisitos: **Node 24+** (`brew install node@24`), **Xcode** (App Store). O setup instala Rust se faltar.
+| Parte | macOS | Windows | Linux |
+|---|---|---|---|
+| Daemon `talosd` (servidor, banco, sync, agentes) | ✅ suportado (LaunchAgent) | ⚠️ experimental, só em primeiro plano | ⚠️ experimental, só em primeiro plano |
+| App desktop (Tauri) | ✅ com recursos nativos (vidro, NSPanel, Touch ID…) | ✅ compila (sem os recursos exclusivos do Mac) | ⚠️ compila, não testado |
+| App celular | iPhone: build feito no Mac · Android: Mac, Windows ou Linux | Android | Android |
+
+O daemon usa o Keychain (`security`), o launchd, o helper EventKit e `osascript`. Fora do Mac ele sobe com `npm start`, mas segredos de integrações, o calendário Apple, as notificações nativas e o `service install` não funcionam.
+
+Pré-requisitos comuns: **Node 24+** e **git**. Para o app desktop: **Rust** (stable, via [rustup](https://rustup.rs)) e as [dependências do Tauri 2](https://tauri.app/start/prerequisites/) para o seu sistema.
+
+## macOS (instalação completa)
+
+Pré-requisitos: **Node 24+** (`brew install node@24`) e **Xcode** (App Store). O setup instala o Rust se ele não estiver presente.
 
 ```bash
-git clone <repo> talos && cd talos
+git clone https://github.com/gramkow-exe/talos.git && cd talos
 npm run setup
 ```
 
-O setup: instala dependências e Playwright, baixa o modelo de transcrição para `~/Library/Application Support/Talos/models`, compila o helper do Apple Calendar, instala o daemon como LaunchAgent e compila/instala `/Applications/Talos.app`. Recomendado: `brew install whisper-cpp` (transcrição) e [Tailscale](https://tailscale.com/download) (celular fora de casa). Variáveis opcionais em [.env.example](.env.example).
+O setup instala as dependências e o Playwright, baixa o modelo de transcrição para `~/Library/Application Support/Talos/models`, compila o helper do Apple Calendar, instala o daemon como LaunchAgent e compila/instala `/Applications/Talos.app`. Recomendado: `brew install whisper-cpp` (transcrição) e [Tailscale](https://tailscale.com/download) (celular fora de casa). Variáveis opcionais em [.env.example](.env.example).
+
+Passos separados, se você não quiser o setup completo:
+
+```bash
+npm install
+npm run talos -- service install   # daemon como LaunchAgent (ou: npm run dev, em primeiro plano)
+npm run calendar:helper            # helper do Apple Calendar (precisa do Xcode)
+npm run desktop:build              # gera apps/desktop/src-tauri/target/release/bundle/macos/Talos.app
+```
+
+Para manter as permissões do macOS (microfone, calendário) entre builds, assine sempre com a mesma identidade: `TALOS_SIGN_IDENTITY="Apple Development: …"` ou grave-a em `.sign-identity`.
+
+## Windows
+
+Pré-requisitos: [Node 24+](https://nodejs.org), [Rust](https://rustup.rs) (toolchain MSVC), **Visual Studio Build Tools** com "Desenvolvimento para desktop com C++" e o **WebView2** (já vem no Windows 10/11 atualizados). Use o PowerShell ou o Git Bash.
+
+```powershell
+git clone https://github.com/gramkow-exe/talos.git; cd talos
+npm install
+
+# app desktop em modo dev (hot reload)
+npm run desktop:app
+
+# instalador .exe (NSIS) em apps\desktop\src-tauri\target\release\bundle\nsis\
+npm run tauri -w @talos/desktop -- build --bundles nsis
+```
+
+O app procura o daemon em `http://127.0.0.1:7777` e lê o token em `%APPDATA%\Talos\token`. Para apontar para outro endereço, defina `TALOS_URL` (e `TALOS_PORT`/`TALOS_DATA_DIR`, se precisar) antes de abrir o app.
+
+Daemon local (experimental):
+
+```powershell
+$env:TALOS_DATA_DIR = "$env:APPDATA\Talos"
+npm run dev
+```
+
+## Linux
+
+Pré-requisitos (Debian/Ubuntu; em outras distros, veja os [pré-requisitos do Tauri](https://tauri.app/start/prerequisites/#linux)):
+
+```bash
+sudo apt install build-essential curl wget file libssl-dev libxdo-dev \
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+```bash
+git clone https://github.com/gramkow-exe/talos.git && cd talos
+npm install
+npm run desktop:app                                              # dev
+npm run tauri -w @talos/desktop -- build --bundles deb,appimage  # pacotes em .../bundle/deb e .../bundle/appimage
+```
+
+O app lê o token em `~/.local/share/Talos/token`. Daemon local (experimental): `TALOS_DATA_DIR=~/.local/share/Talos npm run dev`.
 
 ### Trazer os dados de outro Mac
 
@@ -27,7 +93,7 @@ npm run talos -- restore <pasta-do-backup>   # no Mac novo (salva o banco atual 
 
 Backups automáticos diários ficam em `~/Library/Application Support/Talos/backups` (14 diários + 8 semanais), sempre também antes de qualquer migração.
 
-## iPhone (por cabo, sem App Store)
+## iPhone (por cabo, sem App Store — precisa de um Mac com Xcode)
 
 ```bash
 cp apps/mobile/.env.example apps/mobile/.env.local   # APPLE_TEAM_ID e IOS_BUNDLE_ID
@@ -36,7 +102,7 @@ npm run ios:install                                  # iPhone conectado e em Mod
 
 Gera um build Release com o JS embutido e instala direto. Com um time pago o app vale 1 ano; com Apple ID gratuito, 7 dias (rode de novo). Na primeira abertura: Ajustes → Geral → VPN e Gerenciamento de Dispositivos → confiar no desenvolvedor.
 
-**Android:** `npm run android:install` (APK via `adb`, depuração USB ligada).
+**Android** (Mac, Windows ou Linux): instale o [Android Studio](https://developer.android.com/studio) (SDK + JDK 17), defina `ANDROID_HOME` e ligue a depuração USB no aparelho. Depois rode `npm run android:install` (gera o APK e instala via `adb`; no Windows, rode pelo Git Bash ou WSL, porque o script é bash).
 
 ### Parear e sincronizar
 

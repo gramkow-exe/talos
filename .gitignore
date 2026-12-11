@@ -17,3 +17,6 @@ apps/mobile/.expo/
 apps/mobile/dist/
 !apps/mobile/.env.example
 !.env.example
+
+# editor autosaves / scratch
+*.save
