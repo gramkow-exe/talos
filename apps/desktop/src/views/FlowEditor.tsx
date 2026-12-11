@@ -5,6 +5,7 @@ import '@xyflow/react/dist/style.css';
 import { Play, Save, Trash2, Plus, ArrowLeft, Power } from 'lucide-react';
 import { uuidv7 } from '@talos/core';
 import { del, put } from '../lib/api.ts';
+import { native } from '../lib/native.ts';
 import { nodeDef, useFetch, useMeta, type Flow, type FlowNode, type NodeDef } from '../lib/automation.ts';
 import { Fields } from '../components/Fields.tsx';
 import { Switch } from '../components/ui.tsx';
@@ -96,7 +97,7 @@ export function FlowEditor({ id }: { id: string }) {
         <Switch on={f.enabled} onChange={(v) => change({ enabled: v })} />
         <button className="btn" onClick={() => setPalette(!palette)}><Plus />Passo</button>
         <button className="btn" onClick={() => runNow(f)}><Play />Executar</button>
-        <button className="btn danger" onClick={async () => { if (confirm('Excluir este fluxo?')) { await del(`/flows/${id}`); ui.go({ view: 'flows' }); } }}><Trash2 /></button>
+        <button className="btn danger" onClick={async () => { if (await native.confirm('Excluir este fluxo?')) { await del(`/flows/${id}`); ui.go({ view: 'flows' }); } }}><Trash2 /></button>
         <button className="btn primary" disabled={!dirty} onClick={save}><Save />Salvar</button>
       </div>
       <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>

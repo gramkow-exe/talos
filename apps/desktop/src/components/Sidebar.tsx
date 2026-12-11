@@ -61,7 +61,7 @@ export function Sidebar() {
         onContext={(e) => menu.open(e, [
           { label: 'Nova subpasta', onClick: () => newFolder(f.id) },
           { label: 'Renomear', onClick: () => { const n = prompt('Nome da pasta', f.name); if (n?.trim()) renameFolder(f.id, n.trim()); } },
-          { label: 'Excluir pasta', danger: true, onClick: () => { if (confirm(`Excluir a pasta "${f.name}"? As notas sobem um nível.`)) deleteFolder(f.id); } },
+          { label: 'Excluir pasta', danger: true, onClick: async () => { if (await native.confirm(`Excluir a pasta "${f.name}"? As notas sobem um nível.`)) deleteFolder(f.id); } },
         ])} />
       {folderTree(f.id, depth + 1)}
     </div>

@@ -3,7 +3,7 @@
 // The destination row picks the list for new tasks and the folder for new notes/drawings (Tab / ⇧Tab cycle them);
 // both, and the last "Criar" action used, are remembered between openings.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, CheckCircle2, FileText, Calendar, Mic, Bot, Plus, Sun, Inbox, Hash, ArrowRight, Video, PenTool, CalendarDays, Folder as FolderIcon, ListTodo } from 'lucide-react';
+import { Search, CheckCircle2, FileText, Calendar, Mic, Bot, Plus, Sun, Inbox, Hash, ArrowRight, Video, PenTool, CalendarDays, Folder as FolderIcon, ListTodo, ChevronDown, Check } from 'lucide-react';
 import { dayLabel } from '@talos/ui';
 import { rruleLabel } from '@talos/core';
 import { useData } from '../lib/store.ts';
@@ -110,16 +110,10 @@ export function Launcher() {
       <div className="q"><Search size={20} /><input ref={input} value={q} placeholder="Buscar ou criar… (ex.: Reunião amanhã 10h)" onChange={(e) => { setQ(e.target.value); setSel(0); }} onKeyDown={onKey} autoFocus />
         {p?.due && <span className="pill">{dayLabel(p.due)}{p.time ? ` ${p.time}` : ''}</span>}</div>
       <div className="dest">
-        <label title="Lista das novas tarefas (Tab)"><ListTodo size={13} />
-          <select value={list?.id ?? ''} onChange={(e) => { setListId(e.target.value || null); input.current?.focus(); }}>
-            <option value="">Inbox</option>
-            {allLists.map((l) => <option key={l.id} value={l.id}>{listIcon(l)} {l.name}</option>)}
-          </select></label>
-        <label title="Pasta das novas notas e desenhos (⇧Tab)"><FolderIcon size={13} />
-          <select value={folder?.id ?? ''} onChange={(e) => { setFolderId(e.target.value || null); input.current?.focus(); }}>
-            <option value="">Sem pasta</option>
-            {allFolders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select></label>
+        <Picker icon={ListTodo} title="Lista das novas tarefas (Tab)" value={list?.id ?? null} onChange={(v) => { setListId(v); input.current?.focus(); }}
+          options={[{ id: null, label: 'Inbox' }, ...allLists.map((l) => ({ id: l.id, label: `${listIcon(l)} ${l.name}` }))]} />
+        <Picker icon={FolderIcon} title="Pasta das novas notas e desenhos (⇧Tab)" value={folder?.id ?? null} onChange={(v) => { setFolderId(v); input.current?.focus(); }}
+          options={[{ id: null, label: 'Sem pasta' }, ...allFolders.map((f) => ({ id: f.id, label: f.name }))]} />
       </div>
       <div className="results">
         {items.map((it, i) => {
@@ -128,6 +122,35 @@ export function Launcher() {
         })}
       </div>
       <div className="foot"><span><kbd>↵</kbd> abrir</span><span><kbd>↑↓</kbd> navegar</span><span><kbd>tab</kbd> lista</span><span><kbd>⇧tab</kbd> pasta</span><span><kbd>esc</kbd> fechar</span><span style={{ marginLeft: 'auto' }}>#tag · !prioridade · @lista · todo dia</span></div>
+    </div>
+  );
+}
+/** Pill that opens a small menu (instead of the native <select>): the whole pill is clickable. */
+function Picker({ icon: Icon, title, value, options, onChange }: { icon: any; title: string; value: string | null; options: { id: string | null; label: string }[]; onChange: (v: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('mousedown', off); document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc, true); };
+  }, [open]);
+  const cur = options.find((o) => o.id === value) ?? options[0];
+  return (
+    <div className="picker" ref={box}>
+      <button type="button" className={`pick ${open ? 'on' : ''}`} title={title} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen(!open)}>
+        <Icon size={13} /><span className="ellipsis">{cur?.label}</span><ChevronDown size={12} className="chev" />
+      </button>
+      {open && (
+        <div className="pick-menu">
+          {options.map((o) => (
+            <div key={o.id ?? '_'} className={`pick-opt ${o.id === value ? 'sel' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(o.id); setOpen(false); }}>
+              <span className="ellipsis">{o.label}</span>{o.id === value && <Check size={13} />}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

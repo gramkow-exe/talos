@@ -38,7 +38,9 @@ export function Recorder() {
       const r = new MediaRecorder(s, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
       chunks.current = []; acc.current = 0; started.current = Date.now();
       r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
-      r.start(1000);
+      // No timeslice: WebKit then writes one regular MP4 at stop. With a timeslice it emits a fragmented MP4 whose
+      // players (and afconvert) only see the first ~1 s fragment.
+      r.start();
       rec.current = r; setState('recording'); ui.setRecording(true); native.haptic(0);
       const ctx = new AudioContext(); const src = ctx.createMediaStreamSource(s); const an = ctx.createAnalyser(); an.fftSize = 64; src.connect(an);
       const buf = new Uint8Array(an.frequencyBinCount);

@@ -9,6 +9,15 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T |
 }
 
 export const native = {
+  /**
+   * Asks before a destructive action and waits for the answer. Inside Tauri `window.confirm` does not block (the
+   * code after it ran first and the question showed up afterwards), so this uses the native dialog.
+   */
+  async confirm(message: string, okLabel = 'Excluir'): Promise<boolean> {
+    if (!isTauri) return window.confirm(message);
+    const { confirm } = await import('@tauri-apps/plugin-dialog');
+    return confirm(message, { title: 'Talos', kind: 'warning', okLabel, cancelLabel: 'Cancelar' });
+  },
   /** 0 generic, 1 alignment (snap), 2 level change (completion) */
   haptic: (kind: 0 | 1 | 2 = 0) => call('haptic', { kind }),
   quickLook: (path: string) => call('quick_look', { path }),

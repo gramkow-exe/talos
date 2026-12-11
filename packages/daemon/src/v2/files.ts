@@ -3,7 +3,12 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, openSync, writeSync, closeSync, statSync, renameSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { DATA_DIR } from '../paths.ts';
+import { richPath } from '../proc.ts';
+
+const runFile = promisify(execFile);
 
 export const FILES_DIR = join(DATA_DIR, 'files');
 export const MAX_FILE = 512 * 1024 * 1024;
@@ -45,4 +50,30 @@ export function readStream(id: string) {
   const p = filePath(id);
   if (!existsSync(p)) throw Object.assign(new Error('arquivo não encontrado'), { status: 404 });
   return { stream: createReadStream(p), size: statSync(p).size };
+}
+
+/**
+ * Rewrites a fragmented MP4/M4A recording as a regular one (stream copy, no re-encoding).
+ * WebKit's MediaRecorder (Mac app, iPhone) can emit fragmented MP4: players and `afconvert` then read only the
+ * first fragment (~1 s), so the audio looked 1 s long and transcripts were cut. Needs ffmpeg (`brew install ffmpeg`);
+ * without it the file is left as is. Returns the new size/sha256 when the file changed.
+ */
+export async function normalizeAudio(id: string, mime: string | null | undefined): Promise<{ size: number; sha256: string } | null> {
+  if (!/mp4|m4a|aac|quicktime/i.test(mime ?? '')) return null;
+  const ffmpeg = ffmpegBinary(); if (!ffmpeg) return null;
+  const src = filePath(id); const tmp = `${src}.remux.m4a`;
+  try {
+    await runFile(ffmpeg, ['-y', '-v', 'error', '-i', src, '-c', 'copy', '-movflags', '+faststart', tmp], { timeout: 120_000 });
+    if (!existsSync(tmp) || statSync(tmp).size === 0) return null;
+    renameSync(tmp, src);
+    return { size: statSync(src).size, sha256: createHash('sha256').update(readFileSync(src)).digest('hex') };
+  } catch {
+    rmSync(tmp, { force: true });
+    return null;
+  }
+}
+
+export function ffmpegBinary(): string | null {
+  for (const dir of richPath().split(':')) { const p = join(dir, 'ffmpeg'); if (existsSync(p)) return p; }
+  return null;
 }

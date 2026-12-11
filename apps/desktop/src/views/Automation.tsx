@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, Bot, Play, Plus, Workflow, Trash2, Pencil, CheckCircle2, XCircle, RotateCw, Square, Plug, Wand2, BookText, Copy, Clock, Zap, Sparkles } from 'lucide-react';
 import { upsert, remove, uuidv7, agentShape, compileAgent } from '@talos/core';
 import { del, patch, post, put, get } from '../lib/api.ts';
+import { native } from '../lib/native.ts';
 import { mutate, rows, useData } from '../lib/store.ts';
 import { ago, nodeDef, resultText, statusLabel, useFetch, useMeta, type Flow, type FlowNode, type Run } from '../lib/automation.ts';
 import { Empty, Modal, PageHead, Switch, Seg } from '../components/ui.tsx';
@@ -195,7 +196,7 @@ export function AgentEditor({ id }: { id: string }) {
         <Switch on={f.enabled} onChange={(v) => { setF({ ...f, enabled: v }); setDirty(true); }} />
         <button className="btn" onClick={() => runNow(f)}><Play />Executar</button>
         <button className="btn" onClick={() => ui.go({ view: 'flow', id })}><Workflow />Ver como fluxo</button>
-        <button className="btn danger" onClick={async () => { if (confirm('Excluir este agente?')) { await del(`/flows/${id}`); ui.go({ view: 'agents' }); } }}><Trash2 /></button>
+        <button className="btn danger" onClick={async () => { if (await native.confirm('Excluir este agente?')) { await del(`/flows/${id}`); ui.go({ view: 'agents' }); } }}><Trash2 /></button>
         <button className="btn primary" disabled={!dirty} onClick={save}>Salvar</button>
       </PageHead>
       <div className="page"><div className="grid2">
@@ -361,7 +362,7 @@ export function ApprovalsView() {
   const decisions = (data ?? []).filter((a) => a.kind !== 'result');
   const results = (data ?? []).filter((a) => a.kind === 'result');
   const dismissAll = async () => {
-    if (!confirm(`Dispensar ${results.length} resultado(s)? Eles continuam no histórico de execuções.`)) return;
+    if (!(await native.confirm(`Dispensar ${results.length} resultado(s)? Eles continuam no histórico de execuções.`, 'Dispensar'))) return;
     await Promise.all(results.map((a) => post(`/approvals/${a.id}/respond`, { dismiss: true }).catch(() => {})));
     reload();
   };

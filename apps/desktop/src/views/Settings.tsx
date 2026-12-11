@@ -61,7 +61,7 @@ function Devices() {
           <div key={d.id} className="srow">
             <span className="avatar">{d.platform === 'android' ? '🤖' : '📱'}</span>
             <div className="grow"><div className="t">{d.name}</div><div className="d">{d.revoked_at ? 'revogado' : d.last_seen_at ? `visto ${ago(d.last_seen_at)}` : 'nunca sincronizou'}</div></div>
-            {!d.revoked_at && <button className="btn sm danger" onClick={async () => { if (confirm(`Desconectar ${d.name}? Ele vai precisar parear de novo.`)) { await del(`/v2/devices/${d.id}`); reload(); } }}><Trash2 />Revogar</button>}
+            {!d.revoked_at && <button className="btn sm danger" onClick={async () => { if (await native.confirm(`Desconectar ${d.name}? Ele vai precisar parear de novo.`, 'Revogar')) { await del(`/v2/devices/${d.id}`); reload(); } }}><Trash2 />Revogar</button>}
           </div>
         ))}
         <div className="srow"><div className="grow"><div className="t">Conectar iPhone ou Android</div><div className="d">Abra o Talos no celular e escaneie o QR (vale 10 minutos)</div></div><button className="btn primary" onClick={start}>Parear aparelho</button></div>

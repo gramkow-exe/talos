@@ -161,7 +161,7 @@ export function ListEditor({ list, onClose }: { list?: List; onClose: () => void
       <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>{ICONS.map((i) => <button key={i} className={`chip ${icon === i ? 'on' : ''}`} style={{ fontSize: 16 }} onClick={() => setIcon(i)}>{i}</button>)}</div>
       <div className="modal-actions">
         {list && <button className="btn danger" style={{ marginRight: 'auto' }} onClick={async () => {
-          if (!confirm(`Excluir a lista "${list.name}"? As tarefas abertas vão para a Inbox.`)) return;
+          if (!(await native.confirm(`Excluir a lista "${list.name}"? As tarefas abertas vão para a Inbox.`))) return;
           const inbox = lists().find((l) => l.system_key === 'inbox');
           await mutate([remove('lists', list.id), ...tasks().filter((t) => t.list_id === list.id).map((t) => upsert('tasks', t.id, { list_id: inbox?.id ?? 'list_inbox' }))]);
           ui.go({ view: 'inbox' }); onClose();
@@ -218,7 +218,7 @@ export function TagView({ id }: { id: string }) {
   return (
     <>
       <PageHead title={<><Hash size={26} style={{ verticalAlign: -3 }} />{tag.name}</>} sub={`${items.tasks.length} tarefas · ${items.notes.length} notas`}>
-        <button className="btn sm danger" onClick={async () => { if (confirm('Excluir esta tag?')) { await mutate([remove('tags', id), ...rows('entity_tags').filter((e) => e.tag_id === id).map((e) => remove('entity_tags', e.id))]); ui.go({ view: 'today' }); } }}><Trash2 />Excluir</button>
+        <button className="btn sm danger" onClick={async () => { if (await native.confirm('Excluir esta tag?')) { await mutate([remove('tags', id), ...rows('entity_tags').filter((e) => e.tag_id === id).map((e) => remove('entity_tags', e.id))]); ui.go({ view: 'today' }); } }}><Trash2 />Excluir</button>
       </PageHead>
       <div className="page">
         <div className="section">{items.tasks.sort(ordCmp).map((t) => <TaskRow key={t.id} task={t} showList />)}</div>

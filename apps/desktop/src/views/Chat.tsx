@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Send, Square, Trash2, MessageSquare, Pin, Wrench, Mic } from 'lucide-react';
 import { del, get, onEvent, patch, post } from '../lib/api.ts';
+import { native } from '../lib/native.ts';
 import { ago, useFetch } from '../lib/automation.ts';
 import { Markdown } from '../components/Markdown.tsx';
 import { Empty } from '../components/ui.tsx';
@@ -61,7 +62,7 @@ export function Conversation({ id, onChanged, compact }: { id: string; onChanged
       {!compact && <div className="row" style={{ padding: '14px 24px', borderBottom: '1px solid var(--divider)' }}>
         <input className="note-title" style={{ fontSize: 17, margin: 0, flex: 1 }} defaultValue={chat.title} onBlur={(e) => e.target.value !== chat.title && patch(`/chats/${id}`, { title: e.target.value }).then(onChanged)} />
         <button className="icon-btn" title="Fixar" onClick={() => patch(`/chats/${id}`, { pinned: !chat.pinned }).then(() => { load(); onChanged?.(); })}><Pin fill={chat.pinned ? 'currentColor' : 'none'} /></button>
-        <button className="icon-btn" title="Excluir" onClick={async () => { if (confirm('Excluir conversa?')) { await del(`/chats/${id}`); onChanged?.(); ui.go({ view: 'chat' }); } }}><Trash2 /></button>
+        <button className="icon-btn" title="Excluir" onClick={async () => { if (await native.confirm('Excluir conversa?')) { await del(`/chats/${id}`); onChanged?.(); ui.go({ view: 'chat' }); } }}><Trash2 /></button>
       </div>}
       <div className="chat-log" ref={log}><div className="inner" style={compact ? { padding: '0 16px' } : undefined}>
         {chat.messages.map((m) => m.role === 'user'

@@ -96,7 +96,7 @@ function NoteEditor({ id }: { id: string }) {
           { label: note.pinned ? 'Desafixar' : 'Fixar no topo', icon: <Pin />, onClick: () => updateNote(id, { pinned: note.pinned ? 0 : 1 }) },
           { label: 'Arquivar', icon: <FolderIcon />, onClick: () => { updateNote(id, { archived: 1 }); ui.go({ view: 'notes' }); } },
           'sep',
-          { label: 'Excluir nota', icon: <Trash2 />, danger: true, onClick: () => { if (confirm('Excluir esta nota?')) { deleteNote(id); ui.go({ view: 'notes' }); } } },
+          { label: 'Excluir nota', icon: <Trash2 />, danger: true, onClick: async () => { if (await native.confirm('Excluir esta nota?')) { deleteNote(id); ui.go({ view: 'notes' }); } } },
         ])}><MoreHorizontal /></button>
       </div>
       <button className="note-icon" onClick={() => setEmoji(!emoji)}>{note.icon ?? (note.kind === 'drawing' ? '✏️' : <FileText size={36} color="var(--text-faint)" />)}</button>

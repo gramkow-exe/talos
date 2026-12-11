@@ -11,7 +11,7 @@ import type { DataRepo } from './repo.ts';
 import type { BrainV2, TaskView } from './brain.ts';
 import type { Devices } from './devices.ts';
 import { push, pull } from './sync.ts';
-import { completeUpload, readStream, uploadedBytes, writeChunk } from './files.ts';
+import { completeUpload, normalizeAudio, readStream, uploadedBytes, writeChunk } from './files.ts';
 import { whisperBinary, whisperModel, type Transcriber } from './transcribe.ts';
 import { ntfySettings, sendNtfy } from '../brain/reminders.ts';
 import { remoteUrls, tailscaleInfo, tailscaleServe, REMOTE_PORT } from './net.ts';
@@ -85,9 +85,11 @@ export function registerV2Routes(add: Add, d: V2Deps) {
     const received = writeChunk(params.id, offset, await readRaw(req));
     return { received };
   }, { remote: true, raw: true });
-  add('POST', '/v2/files/:id/complete', ({ params, body }) => {
-    const r = completeUpload(params.id, body?.sha256);
-    if (repo.get('attachments', params.id, true)) {
+  add('POST', '/v2/files/:id/complete', async ({ params, body }) => {
+    let r = completeUpload(params.id, body?.sha256);
+    const att = repo.get('attachments', params.id, true);
+    if (att?.kind === 'audio') r = (await normalizeAudio(params.id, att.mime)) ?? r;
+    if (att) {
       repo.upsert('attachments', params.id, { size: r.size, sha256: r.sha256, upload_status: 'done', ...(repo.get('attachments', params.id)?.kind === 'audio' ? { transcript_status: 'pending', summary_status: 'pending' } : {}) });
       d.transcriber.tick().catch(() => {});
     }
