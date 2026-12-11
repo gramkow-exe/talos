@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Plus, Search, Star, Pin, Trash2, Folder as FolderIcon, PenTool, Hash, AudioLines, CalendarDays, Mic, Share, MoreHorizontal } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, FileText, Plus, Search, Star, Pin, Trash2, Folder as FolderIcon, PenTool, Hash, AudioLines, CalendarDays, Mic, Share, MoreHorizontal } from 'lucide-react';
 import { keyBetween, upsert, uuidv7 } from '@talos/core';
 import { byId, mutate, useData, rows, ordCmp, hlcIso } from '../lib/store.ts';
 import { createNote, deleteNote, folders, isFavorite, noteText, notes, tagsOf, toggleFavorite, updateNote, addTag, removeTag, type Note, type Folder, type Attachment } from '../lib/data.ts';
@@ -9,6 +9,9 @@ import { Empty, Pill, Seg, useMenu } from '../components/ui.tsx';
 import { ui } from '../lib/ui-state.ts';
 import { native } from '../lib/native.ts';
 
+/** The root "Diário" folder that holds the daily notes (daemon: brain.daily). */
+const dailyFolderId = () => folders().find((f) => f.name === 'Diário' && !f.parent_id)?.id ?? null;
+
 const rel = (iso: string) => { const d = new Date(iso); const diff = (Date.now() - d.getTime()) / 86400000; return diff < 1 ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : diff < 7 ? d.toLocaleDateString('pt-BR', { weekday: 'short' }) : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }); };
 
 export function NotesView({ id, folder }: { id?: string | null; folder?: string }) {
@@ -16,6 +19,8 @@ export function NotesView({ id, folder }: { id?: string | null; folder?: string 
   const [kind, setKindState] = useState<'notes' | 'audio'>(() => (localStorage.getItem('talos.notes.kind') as 'audio') || 'notes');
   const setKind = (k: 'notes' | 'audio') => { setKindState(k); localStorage.setItem('talos.notes.kind', k); };
   const [hits, setHits] = useState<Set<string> | null>(null);
+  const [listHidden, setListHidden] = useState(() => localStorage.getItem('talos.notes.listHidden') === '1');
+  const toggleList = () => { localStorage.setItem('talos.notes.listHidden', listHidden ? '0' : '1'); setListHidden(!listHidden); };
   useEffect(() => {
     if (!q.trim()) { setHits(null); return; }
     const t = setTimeout(() => get<any[]>(`/v2/search?q=${encodeURIComponent(q)}&limit=100`).then((r) => setHits(new Set(r.filter((x) => x.entity_type === 'note' || x.type === 'note').map((x) => x.entity_id ?? x.id)))).catch(() => setHits(null)), 180);
@@ -25,6 +30,8 @@ export function NotesView({ id, folder }: { id?: string | null; folder?: string 
     let ns = notes().filter((n) => (kind === 'audio') === (n.kind === 'audio'));
     const audioOf = (id: string) => rows<Attachment>('attachments').find((a) => a.owner_type === 'note' && a.owner_id === id && a.kind === 'audio');
     if (folder && folder !== 'all') ns = folder === 'pinned' ? ns.filter((n) => n.pinned) : ns.filter((n) => n.folder_id === folder);
+    // Daily notes live only in their "Diário" folder; the general list (and search, which still finds them) stays clean.
+    else if (!q.trim()) { const daily = dailyFolderId(); if (daily) ns = ns.filter((n) => n.folder_id !== daily); }
     if (q.trim()) { const ql = q.toLowerCase(); ns = ns.filter((n) => n.title.toLowerCase().includes(ql) || hits?.has(n.id) || (kind === 'audio' && audioOf(n.id)?.transcript?.toLowerCase().includes(ql))); }
     return ns.sort((a, b) => (b.pinned - a.pinned) || (a.updated_at < b.updated_at ? 1 : -1)).map((n) => {
       if (n.kind !== 'audio') return { n, preview: noteText(n.id), dur: null as number | null };
@@ -38,11 +45,11 @@ export function NotesView({ id, folder }: { id?: string | null; folder?: string 
   const add = async () => { if (kind === 'audio') { window.dispatchEvent(new CustomEvent('record:start', { detail: { folderId: f?.id ?? null } })); return; } const nid = await createNote({ folderId: f?.id ?? null }); ui.go({ view: 'notes', id: nid, q: folder }); };
 
   return (
-    <div className="notes-layout">
+    <div className={`notes-layout ${listHidden ? 'list-hidden' : ''}`}>
       <div className="notes-list">
         <div className="row" style={{ padding: '14px 6px 10px' }}>
           <b className="grow" style={{ fontSize: 17, fontFamily: 'var(--font-display)' }}>{f ? f.name : folder === 'pinned' ? 'Fixadas' : kind === 'audio' ? 'Áudios' : 'Notas'}</b>
-          <button className="icon-btn" title="Nota do dia" onClick={async () => { const d = await get('/v2/notes/daily'); ui.go({ view: 'notes', id: d.id ?? d.note?.id }); }}><CalendarDays /></button>
+          <button className="icon-btn" title="Nota do dia" onClick={async () => { const d = await get('/v2/notes/daily'); ui.go({ view: 'notes', id: d.id ?? d.note?.id, q: d.folder_id ?? dailyFolderId() ?? undefined }); }}><CalendarDays /></button>
           <button className="icon-btn" title="Novo desenho" onClick={async () => { const nid = await createNote({ folderId: f?.id ?? null, kind: 'drawing', title: 'Desenho' }); ui.go({ view: 'notes', id: nid, q: folder }); }}><PenTool /></button>
           <button className="icon-btn" title={kind === 'audio' ? 'Gravar áudio' : 'Nova nota (⇧⌘N)'} onClick={add}>{kind === 'audio' ? <Mic /> : <Plus />}</button>
         </div>
@@ -60,7 +67,8 @@ export function NotesView({ id, folder }: { id?: string | null; folder?: string 
         ))}
         {!list.length && <Empty title={q ? 'Nada encontrado' : kind === 'audio' ? 'Nenhum áudio' : 'Nenhuma nota'} hint={!q && kind === 'audio' ? 'Clique no microfone para gravar.' : undefined} />}
       </div>
-      <div style={{ overflowY: 'auto', minWidth: 0 }}>
+      <div style={{ overflowY: 'auto', minWidth: 0, position: 'relative' }}>
+        <button className="icon-btn" title={listHidden ? 'Mostrar lista de notas' : 'Ocultar lista de notas'} onClick={toggleList} style={{ position: 'sticky', top: 10, left: 10, zIndex: 5, float: 'left', margin: '10px 0 0 10px' }}>{listHidden ? <PanelLeftOpen /> : <PanelLeftClose />}</button>
         {current ? <NoteEditor key={current} id={current} /> : <Empty icon={<FileText />} title="Selecione ou crie uma nota" />}
       </div>
     </div>
@@ -104,7 +112,7 @@ function NoteEditor({ id }: { id: string }) {
           onKeyDown={(e) => { if (e.key === 'Enter' && tagIn.trim()) { addTag('note', id, tagIn.trim().replace(/^#/, '')); setTagIn(''); } }} /></span>
         <span className="faint" style={{ fontSize: 12, alignSelf: 'center', marginLeft: 'auto' }}>Editado {rel(hlcIso(note.updated_at))}</span>
       </div>
-      {note.kind === 'drawing' ? <Drawing note={note} /> : <BlockEditor noteId={id} onRecord={(blockId) => window.dispatchEvent(new CustomEvent('record:start', { detail: { noteId: id, blockId } }))} />}
+      {note.kind === 'drawing' ? <Drawing key={note.id} note={note} /> : <BlockEditor noteId={id} onRecord={(blockId) => window.dispatchEvent(new CustomEvent('record:start', { detail: { noteId: id, blockId } }))} />}
       <Backlinks id={id} />
       {menu.node}
     </div>

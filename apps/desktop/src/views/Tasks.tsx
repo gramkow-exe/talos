@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Inbox, Trash2, Pencil, LayoutList, Columns3, Flame, Hash, Plus } from 'lucide-react';
+import { Inbox, Trash2, Pencil, LayoutList, Columns3, Flame, Hash, Plus, FileText, Hand } from 'lucide-react';
 import { dayLabel, fromYmd, shortDate } from '@talos/ui';
 import { byId, useData, ordCmp, rows } from '../lib/store.ts';
-import { addDaysYmd, dueOn, eventsBetween, habits, habitStreak, lists, overdue, tasksOfList, today, updateTask, tasks, taggedWith, createTask, type List, type Task, type Tag, habitLogs, listIcon } from '../lib/data.ts';
+import { addDaysYmd, dueOn, eventsBetween, habits, habitStreak, lists, overdue, tasksOfList, today, updateTask, tasks, taggedWith, createTask, type List, type Task, type Tag, type Note, habitLogs, listIcon } from '../lib/data.ts';
 import { mutate } from '../lib/store.ts';
 import { remove, upsert } from '@talos/core';
 import { TaskRow } from '../components/TaskRow.tsx';
@@ -96,10 +96,7 @@ export function ListView({ id }: { id?: string | null }) {
         </div>
       ) : (
         <div className="page">
-          <div className="section">
-            {open.map((t) => <TaskRow key={t.id} task={t} />)}
-            <QuickAdd listId={list.id} />
-          </div>
+          <GroupedBySource tasks={open} footer={<QuickAdd listId={list.id} />} />
           {done.length > 0 && (
             <div className="section">
               <div className="section-head"><h3 className="muted">Concluídas</h3><span className="meta">{done.length}</span>
@@ -110,6 +107,39 @@ export function ListView({ id }: { id?: string | null }) {
         </div>
       )}
       {edit && <ListEditor list={list} onClose={() => setEdit(false)} />}
+    </>
+  );
+}
+
+/**
+ * Open tasks split by where they came from: typed directly ("Adicionadas manualmente") or written in a note
+ * (one group per note, titled with the note's name; the header opens it). Flat when nothing comes from a note.
+ */
+function GroupedBySource({ tasks: ts, footer }: { tasks: Task[]; footer: React.ReactNode }) {
+  const groups = useData(() => {
+    const manual = ts.filter((t) => !t.note_id || !byId('notes', t.note_id));
+    const byNote = new Map<string, Task[]>();
+    for (const t of ts) if (t.note_id && byId('notes', t.note_id)) byNote.set(t.note_id, [...(byNote.get(t.note_id) ?? []), t]);
+    // Notes in the order their first task shows up in the list.
+    const notes = [...byNote.entries()].map(([id, items]) => ({ id, title: byId<Note>('notes', id)?.title || 'Sem título', items }));
+    return { manual, notes };
+  }, [ts]);
+  if (!groups.notes.length) return <div className="section">{ts.map((t) => <TaskRow key={t.id} task={t} />)}{footer}</div>;
+  return (
+    <>
+      <div className="section">
+        <div className="section-head"><Hand size={13} className="faint" style={{ alignSelf: 'center' }} /><h3>Adicionadas manualmente</h3><span className="meta">{groups.manual.length}</span></div>
+        {groups.manual.map((t) => <TaskRow key={t.id} task={t} />)}
+        {footer}
+      </div>
+      {groups.notes.map((g) => (
+        <div className="section" key={g.id}>
+          <div className="section-head clickable" title="Abrir a nota" onClick={() => ui.go({ view: 'notes', id: g.id })}>
+            <FileText size={13} className="faint" style={{ alignSelf: 'center' }} /><h3>{g.title}</h3><span className="meta">{g.items.length}</span>
+          </div>
+          {g.items.map((t) => <TaskRow key={t.id} task={t} />)}
+        </div>
+      ))}
     </>
   );
 }

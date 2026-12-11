@@ -24,6 +24,7 @@
         "center": true,
         "transparent": true,
         "titleBarStyle": "Overlay",
+        "dragDropEnabled": false,
         "hiddenTitle": true,
         "decorations": true
       },

@@ -9,7 +9,7 @@ interface State { route: Route; back: Route[]; selected: { type: 'task' | 'event
 
 let state: State = {
   route: JSON.parse(localStorage.getItem('talos.route') ?? 'null') ?? { view: 'today' },
-  back: [], selected: null, sidebar: true, ai: false, toast: null, recording: false,
+  back: [], selected: null, sidebar: localStorage.getItem('talos.sidebar') !== '0', ai: false, toast: null, recording: false,
   theme: (localStorage.getItem('talos.theme') as State['theme']) ?? 'system',
 };
 const subs = new Set<() => void>();
@@ -26,7 +26,7 @@ export const ui = {
   },
   back() { const b = state.back.at(-1); if (b) set({ route: b, back: state.back.slice(0, -1), selected: null }); },
   select(sel: State['selected']) { set({ selected: sel }); },
-  toggleSidebar() { set({ sidebar: !state.sidebar }); },
+  toggleSidebar() { localStorage.setItem('talos.sidebar', state.sidebar ? '0' : '1'); set({ sidebar: !state.sidebar }); },
   toggleAI(v?: boolean) { set({ ai: v ?? !state.ai }); },
   setRecording(v: boolean) { set({ recording: v }); },
   setTheme(t: State['theme']) { localStorage.setItem('talos.theme', t); set({ theme: t }); applyTheme(); },

@@ -20,9 +20,14 @@ a { color: var(--accent); text-decoration: none; }
 /* ── shell ───────────────────────────────────────────── */
 .shell { display: grid; grid-template-columns: var(--sidebar-w, 244px) 1fr auto; grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
 .shell.no-sidebar { grid-template-columns: 0 1fr auto; }
+/* Pin the columns: with the sidebar hidden the first in-flow child would otherwise land in the 0-wide column. */
+.shell > .main { grid-column: 2; grid-row: 1; }
+.shell > .aside { grid-column: 3; grid-row: 1; }
 .drag { -webkit-app-region: drag; app-region: drag; }
 .sidebar { color: var(--chrome-text); display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 56px 10px 10px; }
 .sidebar .scroll { overflow-y: auto; flex: 1; margin: 0 -4px; padding: 0 4px; }
+.sidebar-toggle { position: fixed; top: 12px; left: 12px; z-index: 20; color: var(--chrome-muted); }
+.native .sidebar-toggle { left: 84px; top: 10px; } /* after the traffic lights */
 .side-top { position: absolute; top: 0; left: 0; width: var(--sidebar-w, 244px); height: 52px; }
 .side-search { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,.07); color: var(--chrome-muted); margin-bottom: 12px; font-size: 13px; }
 .side-search kbd { margin-left: auto; font: 11px var(--font); opacity: .7; }
@@ -42,7 +47,7 @@ a { color: var(--accent); text-decoration: none; }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
 
 .main { min-width: 0; min-height: 0; padding: 8px 8px 8px 0; display: flex; }
-.no-sidebar .main { padding-left: 8px; }
+.no-sidebar .main { padding-left: 8px; padding-top: 44px; }
 .card-main { flex: 1; min-width: 0; background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; position: relative; }
 .aside { width: 0; transition: width .22s ease; overflow: hidden; padding: 8px 8px 8px 0; }
 .aside.open { width: 380px; }
@@ -60,6 +65,8 @@ a { color: var(--accent); text-decoration: none; }
 .section-head h3 { font-size: 14px; font-weight: 700; margin: 0; }
 .section-head .meta { color: var(--text-faint); font-size: 12.5px; }
 .section-head .right { margin-left: auto; }
+.section-head.clickable { cursor: pointer; }
+.section-head.clickable:hover h3 { color: var(--accent); }
 .empty { color: var(--text-faint); padding: 28px 4px; text-align: center; font-size: 13px; }
 .muted { color: var(--text-muted); }
 .faint { color: var(--text-faint); }
@@ -209,6 +216,8 @@ kbd { font: 11px var(--font); background: var(--surface); border: 1px solid var(
 
 /* ── notes & block editor ────────────────────────────── */
 .notes-layout { display: grid; grid-template-columns: 280px 1fr; flex: 1; min-height: 0; }
+.notes-layout.list-hidden { grid-template-columns: 0 1fr; }
+.notes-layout.list-hidden .notes-list { overflow: hidden; padding: 0; border: 0; }
 .notes-list { border-right: 1px solid var(--divider); overflow-y: auto; padding: 8px; }
 .note-item { padding: 9px 10px; border-radius: 10px; margin-bottom: 2px; }
 .note-item:hover { background: var(--surface); }
@@ -303,6 +312,10 @@ kbd { font: 11px var(--font); background: var(--surface); border: 1px solid var(
 .launcher .q input { flex: 1; background: transparent; border: 0; outline: none; font-size: 20px; color: #fff; }
 .launcher .q input::placeholder { color: rgba(255,255,255,.4); }
 .launcher .q svg { color: rgba(255,255,255,.5); }
+.launcher .dest { display: flex; gap: 8px; padding: 8px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.launcher .dest label { display: flex; align-items: center; gap: 6px; padding: 0 8px; height: 26px; border-radius: 8px; background: rgba(255,255,255,.07); color: rgba(255,255,255,.75); font-size: 12px; cursor: pointer; }
+.launcher .dest select { appearance: none; background: transparent; border: 0; outline: none; color: inherit; font: inherit; cursor: pointer; max-width: 180px; }
+.launcher .dest select option { color: #000; }
 .launcher .results { flex: 1; overflow-y: auto; padding: 6px; }
 .launcher .res { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; font-size: 14px; }
 .launcher .res.sel { background: rgba(255,255,255,.1); }

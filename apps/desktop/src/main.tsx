@@ -12,6 +12,7 @@ import { isTauri, isMac, native } from './lib/native.ts';
 const hash = location.hash.replace(/^#\/?/, '');
 const root = document.documentElement;
 if (isTauri && isMac) root.classList.add('native');
+if (hash !== 'launcher' && hash !== 'tray') import('./lib/zoom.ts').then((m) => m.zoom.restore());
 if (hash === 'launcher' || hash === 'tray') root.classList.add('panel');
 applyTheme();
 // Follow the macOS accent colour when the user picked one (optional).

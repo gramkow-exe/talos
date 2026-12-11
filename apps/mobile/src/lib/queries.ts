@@ -74,12 +74,14 @@ export function tagsFor(entityType: string, entityId: string): Row[] {
 export const allTags = () => all<Row>('SELECT * FROM tags WHERE deleted_at IS NULL ORDER BY name');
 
 export function folders(): Row[] { return all<Row>('SELECT * FROM folders WHERE deleted_at IS NULL ORDER BY ord, name'); }
-export function notes(opts: { folderId?: string | null; q?: string; kind?: 'audio' | 'notes' } = {}): Row[] {
+export function notes(opts: { folderId?: string | null; q?: string; kind?: 'audio' | 'notes'; includeDaily?: boolean } = {}): Row[] {
   const where = [`n.deleted_at IS NULL`, `n.archived = 0`];
   const params: (string | null)[] = [];
   if (opts.kind === 'audio') where.push(`n.kind = 'audio'`);
   else if (opts.kind === 'notes') where.push(`n.kind != 'audio'`);
   if (opts.folderId !== undefined) { if (opts.folderId === null) where.push('n.folder_id IS NULL'); else { where.push('n.folder_id = ?'); params.push(opts.folderId); } }
+  // Daily notes stay in their "Diário" folder, out of "Todas as notas" (search still finds them).
+  else if (!opts.q && !opts.includeDaily) where.push(`n.folder_id IS NOT (SELECT id FROM folders WHERE name = 'Diário' AND parent_id IS NULL AND deleted_at IS NULL LIMIT 1)`);
   if (opts.q) {
     where.push(`(n.title LIKE ? OR EXISTS (SELECT 1 FROM blocks b WHERE b.note_id = n.id AND b.deleted_at IS NULL AND b.content LIKE ?) OR EXISTS (SELECT 1 FROM attachments a WHERE a.owner_type = 'note' AND a.owner_id = n.id AND a.deleted_at IS NULL AND (a.transcript LIKE ? OR a.summary LIKE ?)))`);
     params.push(...Array(4).fill(`%${opts.q}%`));

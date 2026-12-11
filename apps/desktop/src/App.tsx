@@ -3,6 +3,8 @@ import { OverviewView } from './views/Overview.tsx';
 import { useUI, ui, type View } from './lib/ui-state.ts';
 import { useReplicaStatus, useData } from './lib/store.ts';
 import { overdue, createNote, inbox, quickAdd } from './lib/data.ts';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { zoom } from './lib/zoom.ts';
 import { native } from './lib/native.ts';
 import { post } from './lib/api.ts';
 import { Sidebar } from './components/Sidebar.tsx';
@@ -35,7 +37,8 @@ function handleRoute(r: string) {
   else if (kind === 'list') ui.go({ view: 'list', id: arg });
   else if (kind === 'tag') ui.go({ view: 'tag', id: arg });
   else if (kind === 'ai') { ui.toggleAI(true); setTimeout(() => window.dispatchEvent(new CustomEvent('ai:prompt', { detail: arg })), 300); }
-  else if (kind === 'record') window.dispatchEvent(new CustomEvent('record:start', { detail: {} }));
+  else if (kind === 'folder') ui.go({ view: 'notes', q: arg });
+  else if (kind === 'record') window.dispatchEvent(new CustomEvent('record:start', { detail: arg ? { folderId: arg } : {} }));
   else if (kind === 'link') { /* talos://note/<id> etc. */ const m = arg.match(/talos:\/\/(note|task|list)\/([\w-]+)/); if (m) handleRoute(`${m[1]}:${m[2]}`); }
   else if (MENU_ROUTES[`go:${kind}`]) ui.go({ view: MENU_ROUTES[`go:${kind}`] });
 }
@@ -58,6 +61,9 @@ export function App() {
         else if (id === 'new:event') ui.go({ view: 'calendar' });
         else if (id === 'new:audio') window.dispatchEvent(new CustomEvent('record:start', { detail: {} }));
         else if (id === 'toggle:sidebar') ui.toggleSidebar();
+        else if (id === 'zoom:in') zoom.step(1);
+        else if (id === 'zoom:out') zoom.step(-1);
+        else if (id === 'zoom:reset') zoom.set(1);
         else if (id === 'toggle:ai') ui.toggleAI();
       }),
       native.listen<string>('navigate', handleRoute),
@@ -104,6 +110,7 @@ export function App() {
   return (
     <div className={`shell ${sidebar ? '' : 'no-sidebar'}`}>
       {sidebar ? <Sidebar /> : <div className="side-top drag" />}
+      <button className="icon-btn sidebar-toggle" title={`${sidebar ? 'Ocultar' : 'Mostrar'} barra lateral (⌘\\)`} onClick={() => ui.toggleSidebar()}>{sidebar ? <PanelLeftClose /> : <PanelLeftOpen />}</button>
       <main className="main">
         <div className="card-main">
           {status === 'error' ? <DaemonDown error={error} /> : status === 'loading' ? <div className="empty" style={{ marginTop: '30vh' }}>Carregando…</div> : view}

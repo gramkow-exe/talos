@@ -30,7 +30,7 @@ export default function Notes() {
   const queue = useQuery(() => (kind === 'audio' ? audioQueue() : 0), [kind]);
   const counts = useQuery(() => {
     const m: Record<string, number> = {};
-    for (const n of notes({ kind })) if (n.folder_id) m[n.folder_id] = (m[n.folder_id] ?? 0) + 1;
+    for (const n of notes({ kind, includeDaily: true })) if (n.folder_id) m[n.folder_id] = (m[n.folder_id] ?? 0) + 1;
     return m;
   }, [kind]);
 

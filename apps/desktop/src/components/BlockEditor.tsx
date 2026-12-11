@@ -9,6 +9,7 @@ import { blocksOf, newTaskMutations, toggleTask, type Block, type Task, type Att
 import { fileUrl, uploadFile } from '../lib/api.ts';
 import { Checkbox } from './ui.tsx';
 import { native } from '../lib/native.ts';
+import { ui } from '../lib/ui-state.ts';
 
 type Content = { text?: string; level?: number; lang?: string; checked?: boolean; emoji?: string; collapsed?: boolean };
 const C = (b: Block): Content => json<Content>(b.content, {});
@@ -149,7 +150,7 @@ export function BlockEditor({ noteId, onRecord }: { noteId: string; onRecord?: (
   };
 
   return (
-    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f && f.type.startsWith('image/') && flat.length) { e.preventDefault(); uploadImage(f, flat.at(-1)!, api); } }}>
+    <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (flat.length && dropImages(e, flat.at(-1)!, api)) e.preventDefault(); }}>
       {tree(null).map((b) => <BlockView key={b.id} b={b} api={api} depth={0} />)}
       <div style={{ height: 80, cursor: 'text' }} onClick={() => { const last = flat.at(-1); if (last && isText(last.type) && !(C(last).text ?? '')) api.focus(flat.length - 1, 'end'); else if (last) api.insertAfter(tree(null).at(-1)!); }} />
       {slash && slashItems.length > 0 && (
@@ -275,8 +276,8 @@ function BlockLine({ b, c, api }: { b: Block; c: Content; api: EditorApi; depth:
   };
 
   const onPaste = (e: React.ClipboardEvent) => {
-    const img = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
-    if (img) { e.preventDefault(); uploadImage(img, b, api); return; }
+    const imgs = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    if (imgs.length) { e.preventDefault(); void uploadImages(imgs, b, api); return; }
     const t = e.clipboardData.getData('text/plain');
     if (t.includes('\n')) {
       // Multi-line paste becomes Markdown blocks.
@@ -307,8 +308,10 @@ function BlockLine({ b, c, api }: { b: Block; c: Content; api: EditorApi; depth:
     </div>
   );
   const dropProps = {
-    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/block')) e.preventDefault(); },
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/block') || e.dataTransfer.types.includes('Files')) e.preventDefault(); },
     onDrop: (e: React.DragEvent) => {
+      // Images dropped from Finder/Explorer land right after the block under the pointer.
+      if (dropImages(e, b, api)) { e.preventDefault(); e.stopPropagation(); return; }
       const id = e.dataTransfer.getData('text/block'); if (!id || id === b.id) return;
       e.preventDefault(); native.haptic(1);
       const sibs = api.tree(b.parent_id ?? null).filter((s) => s.id !== id); const next = sibs[sibs.findIndex((s) => s.id === b.id) + 1];
@@ -362,17 +365,40 @@ function ImageBlock({ b }: { b: Block }) {
 
 function pickImage(after: Block, api: EditorApi) {
   const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*';
-  input.onchange = () => { const f = input.files?.[0]; if (f) uploadImage(f, after, api); };
+  input.multiple = true;
+  input.onchange = () => { const fs = [...(input.files ?? [])]; if (fs.length) void uploadImages(fs, after, api); };
   input.click();
 }
-export async function uploadImage(f: File, after: Block, api: Pick<EditorApi, 'tree'>) {
-  const attId = uuidv7();
-  const sibs = api.tree(after.parent_id ?? null); const next = sibs[sibs.findIndex((s) => s.id === after.id) + 1];
+/** Handles a drop of image files; returns false when there were none (so block moves etc. go on). */
+function dropImages(e: React.DragEvent, after: Block, api: Pick<EditorApi, 'tree'>): boolean {
+  const imgs = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+  if (!imgs.length) return false;
+  native.haptic(1);
+  void uploadImages(imgs, after, api);
+  return true;
+}
+
+/** Inserts the images in order after `after` (each one after the previous). */
+async function uploadImages(files: File[], after: Block, api: Pick<EditorApi, 'tree'>) {
+  let prev = after;
+  for (const f of files) {
+    try { prev = await uploadImage(f, prev, api); } catch (err: any) { ui.toast(`Falha ao enviar ${f.name || 'imagem'}: ${err?.message ?? err}`); }
+  }
+}
+
+export async function uploadImage(f: File, after: Block, api: Pick<EditorApi, 'tree'>): Promise<Block> {
+  const attId = uuidv7(); const blockId = uuidv7();
+  // Read the siblings from the live store: the editor's tree is a render-time snapshot and misses blocks just
+  // inserted by a previous image of the same drop, which would give keyBetween an inverted pair.
+  void api;
+  const sibs = rows<Block>('blocks').filter((x) => x.note_id === after.note_id && (x.parent_id ?? null) === (after.parent_id ?? null)).sort(ordCmp);
+  const next = sibs.find((x) => ordCmp(x, after) > 0 && x.id !== after.id);
   await mutate([
     upsert('attachments', attId, { owner_type: 'note', owner_id: after.note_id, kind: 'image', filename: f.name || 'imagem.png', mime: f.type, size: f.size, sha256: null, duration_ms: null, transcript: null, transcript_status: null, upload_status: 'pending' }),
-    upsert('blocks', uuidv7(), { note_id: after.note_id, parent_id: after.parent_id ?? null, ord: keyBetween(after.ord, next?.ord ?? null), type: 'image', content: '{}', ref_type: 'attachment', ref_id: attId }),
+    upsert('blocks', blockId, { note_id: after.note_id, parent_id: after.parent_id ?? null, ord: keyBetween(after.ord, next?.ord ?? null), type: 'image', content: '{}', ref_type: 'attachment', ref_id: attId }),
   ]);
   await uploadFile(attId, f);
+  return byId<Block>('blocks', blockId) ?? after;
 }
 
 /** Appends an audio attachment block to a note (used by the recorder). */

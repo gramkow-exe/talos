@@ -224,6 +224,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &item("toggle:sidebar", "Mostrar/ocultar barra lateral", Some("CmdOrCtrl+\\"))?,
             &item("toggle:ai", "Painel de IA", Some("CmdOrCtrl+J"))?,
             &PredefinedMenuItem::separator(app)?,
+            &item("zoom:in", "Aumentar", Some("CmdOrCtrl+="))?,
+            &item("zoom:out", "Diminuir", Some("CmdOrCtrl+-"))?,
+            &item("zoom:reset", "Tamanho real", Some("CmdOrCtrl+0"))?,
+            &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::fullscreen(app, Some("Tela cheia"))?,
         ],
     )?;
