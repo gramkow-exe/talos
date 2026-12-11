@@ -32,6 +32,16 @@ export const ui = {
   setTheme(t: State['theme']) { localStorage.setItem('talos.theme', t); set({ theme: t }); applyTheme(); },
   toast(msg: string) { set({ toast: msg }); clearTimeout((ui as any)._t); (ui as any)._t = setTimeout(() => set({ toast: null }), 2600); },
 };
+/**
+ * Opens a note scrolled to the line (block) of a task written in it, and flashes that line.
+ * The editor picks the request up when it mounts (or right away if the note is already open).
+ */
+export function openTaskInNote(noteId: string, taskId: string) {
+  (window as any).__talosRevealTask = taskId;
+  ui.go({ view: 'notes', id: noteId });
+  window.dispatchEvent(new CustomEvent('note:reveal'));
+}
+
 export function applyTheme() {
   const t = state.theme;
   if (t === 'system') document.documentElement.removeAttribute('data-theme');

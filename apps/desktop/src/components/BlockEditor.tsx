@@ -51,6 +51,23 @@ function caretOffset(el: HTMLElement) {
 
 export function BlockEditor({ noteId, onRecord }: { noteId: string; onRecord?: (blockId: string) => void }) {
   const all = useData(() => blocksOf(noteId), [noteId]);
+  // "Ir para a linha" from a task row: scroll to the block that holds the task and flash it.
+  useEffect(() => {
+    const reveal = () => {
+      const taskId = (window as any).__talosRevealTask; if (!taskId) return;
+      const b = blocksOf(noteId).find((x) => x.ref_type === 'task' && x.ref_id === taskId); if (!b) return;
+      (window as any).__talosRevealTask = null;
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(`[data-block="${b.id}"]`); if (!el) return;
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        placeCaret(el, 'end');
+        const row = el.closest('.blk'); row?.classList.remove('flash'); void (row as HTMLElement | null)?.offsetWidth; row?.classList.add('flash');
+      });
+    };
+    reveal();
+    window.addEventListener('note:reveal', reveal);
+    return () => window.removeEventListener('note:reveal', reveal);
+  }, [noteId, all.length > 0]);
   const [slash, setSlash] = useState<{ id: string; x: number; y: number; q: string; sel: number } | null>(null);
   const tree = (parent: string | null): Block[] => all.filter((b) => (b.parent_id ?? null) === parent).sort(ordCmp);
   // Visible order (depth-first, skipping collapsed toggles) for arrow-key navigation.
