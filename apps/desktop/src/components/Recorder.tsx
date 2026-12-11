@@ -21,16 +21,20 @@ export function Recorder() {
   const acc = useRef(0);
   const raf = useRef(0);
   const stream = useRef<MediaStream | null>(null);
+  const starting = useRef(false);
 
   useEffect(() => {
-    const h = (e: Event) => { const d = (e as CustomEvent).detail ?? {}; setTarget(d); start(); };
-    const off = native.listen<string>('navigate', (r) => { if (r === 'record') { setTarget({}); start(); } });
+    // Only the window event: the "record" route from the launcher/tray already becomes `record:start` in App.
+    // Listening to the native "navigate" event here too started two MediaRecorders at once, both writing into the
+    // same file (doubled/garbled audio), and the first one was never stopped (mic left on).
+    const h = (e: Event) => { const d = (e as CustomEvent).detail ?? {}; if (rec.current || starting.current) return; setTarget(d); start(); };
     window.addEventListener('record:start', h);
-    return () => { window.removeEventListener('record:start', h); off.then((f) => f()); };
+    return () => window.removeEventListener('record:start', h);
   }, []);
 
   async function start() {
-    if (rec.current) return;
+    if (rec.current || starting.current) return;
+    starting.current = true;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       stream.current = s;
@@ -53,9 +57,10 @@ export function Recorder() {
       };
       tick();
     } catch (e: any) {
+      stream.current?.getTracks().forEach((t) => t.stop());
       ui.toast('Sem acesso ao microfone. Permita em Ajustes do Sistema › Privacidade › Microfone.');
       setTarget(null);
-    }
+    } finally { starting.current = false; }
   }
   const pause = () => { const r = rec.current; if (!r) return; if (r.state === 'recording') { r.pause(); acc.current += Date.now() - started.current; setState('paused'); } else { r.resume(); started.current = Date.now(); setState('recording'); } };
   const cleanup = () => { cancelAnimationFrame(raf.current); stream.current?.getTracks().forEach((t) => t.stop()); rec.current = null; ui.setRecording(false); setMs(0); setLevels(Array(28).fill(2)); };
