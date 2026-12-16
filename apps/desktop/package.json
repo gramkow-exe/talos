@@ -9,7 +9,7 @@
     "build:web": "npm run build -w @talos/draw-web --prefix ../.. && npm run sync:draw && vite build",
     "tauri": "tauri",
     "app:dev": "tauri dev",
-    "app:build": "tauri build --bundles app",
+    "app:build": "zsh scripts/build-app.sh",
     "typecheck": "tsc -p .",
     "sync:draw": "node -e \"const fs=require('fs');const s='../../packages/draw-web/dist';if(fs.existsSync(s)){fs.rmSync('public/draw',{recursive:true,force:true});fs.cpSync(s,'public/draw',{recursive:true})}\""
   },

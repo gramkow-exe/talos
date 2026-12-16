@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use tauri::{
     menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WebviewWindow, WindowEvent,
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+use std::sync::OnceLock;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[cfg(target_os = "macos")]
@@ -158,6 +159,430 @@ fn toggle_window(app: &AppHandle, label: &str) {
     let _ = w.emit("launcher:open", ());
 }
 
+// ── window chrome ───────────────────────────────────────────────────────
+
+/// Double click on the custom title bar (the area above the cards): zoom/minimize per System Settings.
+#[tauri::command]
+fn titlebar_double_click(window: WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    mac::titlebar_double_click(&window);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let maximized = window.is_maximized().unwrap_or(false);
+        let _ = if maximized { window.unmaximize() } else { window.maximize() };
+    }
+}
+
+/// Traffic lights frame in CSS points (before page zoom): [minX, maxX, midY, visible].
+#[tauri::command]
+fn traffic_lights(window: WebviewWindow) -> [f64; 4] {
+    #[cfg(target_os = "macos")]
+    {
+        mac::traffic_lights(&window)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        [0.0; 4]
+    }
+}
+
+// ── extensions (Ilha, Teclado, Música) ──────────────────────────────────
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+const EXT_WINDOWS: [&str; 4] = ["island", "miniplayer", "widget", "wallpaper"];
+
+/// Events pushed by Swift ("music", "hover", "volume") go to every window as `native:<kind>`.
+#[cfg(target_os = "macos")]
+extern "C" fn native_event(kind: *const std::ffi::c_char, payload: *const std::ffi::c_char) {
+    let (k, p) = unsafe {
+        (
+            std::ffi::CStr::from_ptr(kind).to_string_lossy().into_owned(),
+            std::ffi::CStr::from_ptr(payload).to_string_lossy().into_owned(),
+        )
+    };
+    if let Some(app) = APP.get() {
+        let _ = app.emit(&format!("native:{k}"), p);
+    }
+}
+
+/// Opens (or closes) one of the extension windows. kind: 0 island, 1 wallpaper, 2 widget,
+/// 3 floating mini player, 4 normal mini player. Position/size in logical points.
+#[tauri::command]
+async fn ext_window(app: AppHandle, label: String, open: bool, kind: i64, x: Option<f64>, y: Option<f64>, w: f64, h: f64) -> Result<(), String> {
+    if !EXT_WINDOWS.contains(&label.as_str()) {
+        return Err("janela desconhecida".into());
+    }
+    if !open {
+        if let Some(win) = app.get_webview_window(&label) {
+            #[cfg(target_os = "macos")]
+            mac::track_hover(&win, false);
+            // The island and the mini player were turned into NSPanels (object_setClass) after WebKit had put
+            // KVO observers on them; tearing them down then throws inside WebKit and aborts the app. Hide them
+            // instead: reopening just shows the same window again.
+            if label == "island" || label == "miniplayer" {
+                let _ = win.hide();
+            } else {
+                let _ = win.destroy();
+            }
+        }
+        return Ok(());
+    }
+    let win = match app.get_webview_window(&label) {
+        Some(win) => win,
+        None => {
+            let mut b = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(format!("index.html#/{label}").into()))
+                .title("Talos")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .visible(false)
+                .focused(false)
+                .accept_first_mouse(true)
+                .inner_size(w, h);
+            if let (Some(x), Some(y)) = (x, y) {
+                b = b.position(x, y);
+            } else {
+                b = b.center();
+            }
+            b.build().map_err(|e| e.to_string())?
+        }
+    };
+    #[cfg(target_os = "macos")]
+    {
+        mac::style_ext(&win, kind);
+        if label != "wallpaper" {
+            mac::track_hover(&win, true);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = kind;
+        let _ = win.set_always_on_top(label == "island" || kind == 3);
+        let _ = win.show();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn notch_info() -> [f64; 4] {
+    #[cfg(target_os = "macos")]
+    {
+        mac::notch_info()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+#[tauri::command]
+fn island_frame(window: WebviewWindow, w: f64, h: f64) {
+    #[cfg(target_os = "macos")]
+    mac::island_frame(&window, w, h);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.set_size(tauri::LogicalSize::new(w, h));
+    }
+}
+
+#[tauri::command]
+fn volume_observe(on: bool) {
+    #[cfg(target_os = "macos")]
+    mac::volume_observe(on);
+    #[cfg(not(target_os = "macos"))]
+    let _ = on;
+}
+
+#[tauri::command]
+fn clack_configure(json: String) {
+    #[cfg(target_os = "macos")]
+    mac::clack_configure(&json);
+    #[cfg(not(target_os = "macos"))]
+    let _ = json;
+}
+
+#[tauri::command]
+fn clack_preview(preset: String) {
+    #[cfg(target_os = "macos")]
+    mac::clack_preview(&preset);
+    #[cfg(not(target_os = "macos"))]
+    let _ = preset;
+}
+
+#[tauri::command]
+fn clack_stats() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        mac::clack_stats()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "{}".into()
+    }
+}
+
+/// Opens a System Settings privacy pane. The opener plugin only allows http(s) links.
+#[tauri::command]
+fn open_privacy(pane: String) {
+    let anchor = match pane.as_str() {
+        "input" => "Privacy_ListenEvent",
+        "accessibility" => "Privacy_Accessibility",
+        "automation" => "Privacy_Automation",
+        _ => return,
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let url = format!("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?{anchor}");
+        let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = anchor;
+}
+
+#[tauri::command]
+fn ax_trusted(prompt: bool) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        mac::ax_trusted(prompt)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = prompt;
+        true
+    }
+}
+
+/// AppleScript can take a moment (and asks for permission once): keep it off the main thread.
+#[tauri::command]
+async fn music_state() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(mac::music_state).await.unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "{\"state\":\"none\"}".into()
+    }
+}
+
+#[tauri::command]
+async fn music_artwork() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(mac::music_artwork).await.unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        String::new()
+    }
+}
+
+#[tauri::command]
+fn music_command(cmd: String, arg: Option<f64>) {
+    #[cfg(target_os = "macos")]
+    mac::music_command(&cmd, arg.unwrap_or(0.0));
+    #[cfg(not(target_os = "macos"))]
+    let _ = (cmd, arg);
+}
+
+#[tauri::command]
+fn mic_list() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        mac::mic_list()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "[]".into()
+    }
+}
+
+/// Starts the native recorder ("" = auto mic). Returns "" on success or a message for the user.
+#[tauri::command]
+async fn mic_start(id: Option<String>, system: Option<bool>) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        let id = id.unwrap_or_default();
+        let system = system.unwrap_or(true);
+        tauri::async_runtime::spawn_blocking(move || mac::mic_start(&id, system)).await.unwrap_or_else(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, system);
+        "Gravação nativa só no macOS.".into()
+    }
+}
+
+/// Why the computer's sound isn't in the current recording ("" when it is).
+#[tauri::command]
+fn mic_system_note() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        mac::mic_system_note()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        String::new()
+    }
+}
+
+#[tauri::command]
+async fn screen_recordings() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(mac::screen_recordings).await.unwrap_or_else(|_| "[]".into())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "[]".into()
+    }
+}
+
+#[tauri::command]
+async fn screen_thumb(path: String) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || mac::screen_thumb(&path)).await.unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        String::new()
+    }
+}
+
+#[tauri::command]
+fn screen_reveal(path: String) {
+    #[cfg(target_os = "macos")]
+    mac::screen_reveal(&path);
+    #[cfg(not(target_os = "macos"))]
+    let _ = path;
+}
+
+#[tauri::command]
+fn screen_trash(path: String) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        mac::screen_trash(&path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+#[tauri::command]
+fn mic_pause(on: bool) {
+    #[cfg(target_os = "macos")]
+    mac::mic_pause(on);
+    #[cfg(not(target_os = "macos"))]
+    let _ = on;
+}
+
+#[tauri::command]
+fn mic_level() -> f32 {
+    #[cfg(target_os = "macos")]
+    {
+        mac::mic_level()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        0.0
+    }
+}
+
+/// Keeps the Mac's own mic as the default input when a Bluetooth headset takes over (see MicGuard).
+#[tauri::command]
+fn keep_mac_mic(on: bool) {
+    #[cfg(target_os = "macos")]
+    mac::keep_mac_mic(on);
+    #[cfg(not(target_os = "macos"))]
+    let _ = on;
+}
+
+#[tauri::command]
+fn mic_current() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        mac::mic_current()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        String::new()
+    }
+}
+
+/// Stops the native recorder. With keep=true returns the m4a bytes (and deletes the temp file).
+#[tauri::command]
+async fn mic_stop(keep: bool) -> tauri::ipc::Response {
+    #[cfg(target_os = "macos")]
+    {
+        let path = tauri::async_runtime::spawn_blocking(move || mac::mic_stop(keep)).await.unwrap_or_default();
+        if path.is_empty() {
+            return tauri::ipc::Response::new(Vec::<u8>::new());
+        }
+        let bytes = std::fs::read(&path).unwrap_or_default();
+        let _ = std::fs::remove_file(&path);
+        tauri::ipc::Response::new(bytes)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = keep;
+        tauri::ipc::Response::new(Vec::<u8>::new())
+    }
+}
+
+#[tauri::command]
+fn screen_list() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        mac::screen_list()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "[]".into()
+    }
+}
+
+/// "" when the screen recording started, otherwise a message for the user.
+#[tauri::command]
+async fn screen_start(id: u32) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || mac::screen_start(id)).await.unwrap_or_else(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = id;
+        "Gravação de tela só no macOS.".into()
+    }
+}
+
+/// Path of the finished .mov ("" if nothing was recording).
+#[tauri::command]
+async fn screen_stop() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(mac::screen_stop).await.unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        String::new()
+    }
+}
+
+#[tauri::command]
+fn music_observe(on: bool) {
+    #[cfg(target_os = "macos")]
+    mac::music_observe(on);
+    #[cfg(not(target_os = "macos"))]
+    let _ = on;
+}
+
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let item = |id: &str, text: &str, accel: Option<&str>| MenuItem::with_id(app, id, text, true, accel);
     let app_menu = Submenu::with_items(
@@ -288,6 +713,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let launcher_shortcut: Shortcut = "Alt+Space".parse().expect("shortcut");
+    // ⌃⌥K turns the keyboard sounds (Teclado extension) on/off from anywhere.
+    let clack_shortcut: Shortcut = "Control+Alt+K".parse().expect("shortcut");
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app, None)))
         .plugin(tauri_plugin_deep_link::init())
@@ -297,7 +724,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(
             tauri_plugin_window_state::Builder::new()
-                .with_denylist(&["launcher", "tray"])
+                .with_denylist(&["launcher", "tray", "island", "miniplayer", "widget", "wallpaper"])
                 .build(),
         )
         .plugin(
@@ -305,13 +732,17 @@ pub fn run() {
                 .with_handler(move |app, sc, e| {
                     if e.state == ShortcutState::Pressed && sc == &launcher_shortcut {
                         toggle_window(app, "launcher");
+                    } else if e.state == ShortcutState::Pressed && sc == &clack_shortcut {
+                        let _ = app.emit_to("main", "clack:toggle", ());
                     }
                 })
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
             daemon_config, haptic, quick_look, share, authenticate, dock_badge, system_accent,
-            toggle_launcher, hide_window, open_main
+            toggle_launcher, hide_window, open_main, titlebar_double_click, traffic_lights, ext_window, notch_info,
+            island_frame, volume_observe, clack_configure, clack_preview, clack_stats, ax_trusted, open_privacy, mic_list, mic_start, mic_system_note, screen_recordings, screen_thumb, screen_reveal, screen_trash, mic_pause, mic_level, mic_current, keep_mac_mic, mic_stop, screen_list, screen_start, screen_stop, music_state,
+            music_artwork, music_command, music_observe
         ])
         .menu(|app| build_menu(app))
         .on_menu_event(|app, e| {
@@ -326,6 +757,10 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let _ = app.global_shortcut().register(launcher_shortcut);
+            let _ = app.global_shortcut().register(clack_shortcut);
+            let _ = APP.set(handle.clone());
+            #[cfg(target_os = "macos")]
+            mac::set_callback(native_event);
             build_tray(&handle)?;
             #[cfg(target_os = "macos")]
             {

@@ -2,8 +2,10 @@
 // create in natural language ("reunião amanhã 10h com fornecedor", "Ligar contador sexta #fiscal").
 // The destination row picks the list for new tasks and the folder for new notes/drawings (Tab / ⇧Tab cycle them);
 // both, and the last "Criar" action used, are remembered between openings.
+// "yt <música>" (or "tocar …") plays it on YouTube Music; "c <pergunta>" asks Claude in an incognito chat;
+// "ask <pergunta>" offers the incognito chat first and, below it, a new chat inside Talos.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, CheckCircle2, FileText, Calendar, Mic, Bot, Plus, Sun, Inbox, Hash, ArrowRight, Video, PenTool, CalendarDays, Folder as FolderIcon, ListTodo, ChevronDown, Check } from 'lucide-react';
+import { Search, CheckCircle2, FileText, Calendar, Mic, Bot, Plus, Sun, Inbox, Hash, ArrowRight, Video, PenTool, CalendarDays, Folder as FolderIcon, ListTodo, ChevronDown, Check, Music, Sparkles, AudioLines, ListPlus, ListMusic, MessageSquare } from 'lucide-react';
 import { dayLabel } from '@talos/ui';
 import { rruleLabel } from '@talos/core';
 import { useData } from '../lib/store.ts';
@@ -55,6 +57,35 @@ export function Launcher() {
   const items: Item[] = useData(() => {
     const out: Item[] = [];
     const ql = q.trim().toLowerCase();
+    // Music: a "yt"/"tocar" prefix puts it first; otherwise it's offered at the end of the results.
+    const song = q.trim().match(/^(yt|ytm|tocar|toca|play)\s+(.+)$/i)?.[2]?.trim();
+    const playItem = (term: string): Item => ({ key: 'yt-play', group: 'Música', icon: Music, label: <>Tocar no YouTube Music: <b>{term}</b></>, hint: 'Busca e toca o primeiro resultado',
+      run: () => { native.musicCommand(`play:${term}`); close(); } });
+    const askSong: Item = { key: 'yt-ask', group: 'Música', icon: Music, label: <>Tocar no YouTube Music <span className="faint">— digite o nome da música</span></>, hint: 'yt …',
+      run: () => { setQ('yt '); setSel(0); input.current?.focus(); } };
+    // Playlists by nickname: "yt uruguai" plays it, "yt uruguai add" saves the song playing now into it.
+    const pl = song?.match(/^(.+?)(?:\s+(add|adicionar|salvar|\+))?$/i);
+    const plName = pl ? ytPlaylists()[pl[1].toLowerCase()] : undefined;
+    if (plName && pl?.[2]) out.push({ key: 'yt-pl-add', group: 'Música', icon: ListPlus, label: <>Adicionar a música atual a <b>{plName}</b></>, hint: 'YouTube Music',
+      run: () => { native.musicCommand(`ytpl:add:${plName}`); close(); } });
+    else if (plName) out.push({ key: 'yt-pl-play', group: 'Música', icon: ListMusic, label: <>Tocar a playlist <b>{plName}</b></>, hint: `yt ${pl![1]} add para adicionar`,
+      run: () => { native.musicCommand(`ytpl:play:${plName}`); close(); } });
+    if (song) out.push(playItem(song));
+    else if (/^(yt|ytm|tocar|toca|play)$/i.test(q.trim())) return [askSong];
+    // Claude (claude.ai, incognito chat): "c <pergunta>" sends it; "claude"/"voz" alone offer text and voice.
+    const ask = q.trim().match(/^(c|cl|claude|ask|\?)\s+(.+)$/i)?.[2]?.trim();
+    const isAsk = /^ask(\s|$)/i.test(q.trim());
+    const claudeText = (term = ''): Item => ({ key: 'cl-text', group: 'Claude', icon: Sparkles,
+      label: term ? <>Perguntar ao Claude: <b>{term}</b></> : 'Claude — chat anônimo por texto', hint: term ? 'chat anônimo' : 'c …',
+      run: () => { native.claudeWeb(term ? 'text' : 'new', term); close(); } });
+    const claudeVoice: Item = { key: 'cl-voice', group: 'Claude', icon: AudioLines, label: 'Claude — chat anônimo por voz', hint: 'voz',
+      run: () => { native.claudeWeb('voice'); close(); } };
+    const talosChat = (term = ''): Item => ({ key: 'cl-talos', group: 'Claude', icon: MessageSquare,
+      label: term ? <>Perguntar no chat do Talos: <b>{term}</b></> : 'Chat interno do Talos', hint: 'chat interno',
+      run: () => open(term ? `chat:${term}` : 'chat') });
+    if (isAsk) return ask ? [claudeText(ask), talosChat(ask)] : [claudeText(), talosChat()];
+    if (ask && !/^(voz|voice)$/i.test(ask)) out.push(claudeText(ask));
+    else if (/^(c|cl|claude|claude voz|c voz|voz|voice)$/i.test(q.trim())) return /voz|voice/i.test(q) ? [claudeVoice, claudeText()] : [claudeText(), claudeVoice];
     if (p) {
       const meta = [p.due && `${dayLabel(p.due)}${p.time ? ` ${p.time}` : ''}`, p.rrule && rruleLabel(p.rrule), p.tags.map((t) => `#${t}`).join(' '), p.priority ? '!'.repeat(p.priority) : ''].filter(Boolean).join(' · ');
       const target = p.listName ? `@${p.listName}` : list ? list.name : 'Inbox';
@@ -79,6 +110,8 @@ export function Launcher() {
       if (list) out.push({ key: 'go-list', group: 'Ir para', icon: ListTodo, label: `${listIcon(list)} ${list.name}`, run: () => open(`list:${list.id}`) });
       out.push({ key: 'rec', group: 'Ações', icon: Mic, label: 'Gravar áudio', hint: folder?.name, run: () => open(folder ? `record:${folder.id}` : 'record') });
       out.push({ key: 'daily', group: 'Ações', icon: CalendarDays, label: 'Nota do dia', run: async () => { const d = await get<any>('/v2/notes/daily'); open(`note:${d.id}`); } });
+      out.push({ ...askSong, group: 'Ações', label: 'Tocar no YouTube Music' });
+      out.push({ ...claudeText(), group: 'Ações' }, { ...claudeVoice, group: 'Ações' });
       out.push({ key: 'draw', group: 'Ações', icon: PenTool, label: 'Novo desenho', hint: folder?.name, run: async () => { const id = await createNote({ title: 'Desenho', kind: 'drawing', folderId: folder?.id ?? null }); open(`note:${id}`); } });
       const now = new Date(); const evs = eventsBetween(now, new Date(now.getTime() + 8 * 3600000)).slice(0, 3);
       for (const e of evs) out.push({ key: `ev-${e.id}${e.occ}`, group: 'Agenda', icon: e.meeting_url ? Video : Calendar, label: e.title, hint: new Date(e.start_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + (e.meeting_url ? ' · Entrar' : ''), run: () => { if (e.meeting_url) { native.openUrl(e.meeting_url); close(); } else open('calendar'); } });
@@ -93,6 +126,7 @@ export function Launcher() {
     for (const l of lists().filter((l) => l.name.toLowerCase().includes(ql)).slice(0, 3)) out.push({ key: `l-${l.id}`, group: 'Listas', icon: ArrowRight, label: `${listIcon(l)} ${l.name}`, run: () => open(`list:${l.id}`) });
     for (const t of tags().filter((t) => t.name.toLowerCase().includes(ql.replace('#', ''))).slice(0, 3)) out.push({ key: `tg-${t.id}`, group: 'Tags', icon: Hash, label: t.name, run: () => open(`tag:${t.id}`) });
     for (const a of agents.filter((a) => a.name.toLowerCase().includes(ql)).slice(0, 4)) out.push({ key: `a-${a.id}`, group: 'Executar', icon: Bot, label: `Executar ${a.name}`, run: async () => { await post(`/flows/${a.id}/run`, {}); close(); } });
+    if (!song && !ask && ql.length >= 3) out.push({ ...claudeText(q.trim()), key: 'cl-any' }, playItem(q.trim()));
     return out;
   }, [q, fts, agents, p, listId, folderId]);
 
@@ -124,6 +158,10 @@ export function Launcher() {
       <div className="foot"><span><kbd>↵</kbd> abrir</span><span><kbd>↑↓</kbd> navegar</span><span><kbd>tab</kbd> lista</span><span><kbd>⇧tab</kbd> pasta</span><span><kbd>esc</kbd> fechar</span><span style={{ marginLeft: 'auto' }}>#tag · !prioridade · @lista · todo dia</span></div>
     </div>
   );
+}
+/** Nicknames of YouTube Music playlists for ⌥Espaço ("yt uruguai"); saved in talos.yt.playlists. */
+function ytPlaylists(): Record<string, string> {
+  try { return { uruguai: 'Uruguai Moles 2026', ...JSON.parse(localStorage.getItem('talos.yt.playlists') || '{}') }; } catch { return { uruguai: 'Uruguai Moles 2026' }; }
 }
 /** Pill that opens a small menu (instead of the native <select>): the whole pill is clickable. */
 function Picker({ icon: Icon, title, value, options, onChange }: { icon: any; title: string; value: string | null; options: { id: string | null; label: string }[]; onChange: (v: string | null) => void }) {

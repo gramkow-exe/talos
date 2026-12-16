@@ -8,6 +8,8 @@
   <string>O Talos usa o ditado para transformar sua voz em texto.</string>
   <key>NSCalendarsFullAccessUsageDescription</key>
   <string>O Talos mostra e sincroniza seus eventos do Calendário.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>O Talos lê a música que está tocando no Música/Spotify e controla a reprodução (extensão Música e Ilha).</string>
   <key>NSFaceIDUsageDescription</key>
   <string>O Talos usa o Touch ID para destravar notas privadas.</string>
 </dict>

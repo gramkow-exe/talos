@@ -13,7 +13,7 @@ async function apply(level: number) {
 
 export const zoom = {
   get: () => Number(localStorage.getItem(KEY)) || 1,
-  async set(level: number) { localStorage.setItem(KEY, String(level)); await apply(level); },
+  async set(level: number) { localStorage.setItem(KEY, String(level)); await apply(level); window.dispatchEvent(new Event('talos:zoom')); },
   step(dir: 1 | -1) {
     const cur = zoom.get();
     const next = dir > 0 ? LEVELS.find((l) => l > cur + 0.001) : [...LEVELS].reverse().find((l) => l < cur - 0.001);

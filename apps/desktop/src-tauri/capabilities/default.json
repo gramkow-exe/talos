@@ -2,7 +2,15 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissões das janelas do Talos",
-  "windows": ["main", "launcher", "tray"],
+  "windows": [
+    "main",
+    "launcher",
+    "tray",
+    "island",
+    "miniplayer",
+    "widget",
+    "wallpaper"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
@@ -12,6 +20,8 @@
     "core:window:allow-set-size",
     "core:window:allow-toggle-maximize",
     "core:webview:allow-set-webview-zoom",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-position",
     "core:event:default",
     "notification:default",
     "dialog:default",

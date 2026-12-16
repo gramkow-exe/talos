@@ -119,3 +119,32 @@ export function useHotkey(key: string, fn: (e: KeyboardEvent) => void, deps: unk
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }
+
+// ── ask(): in-app text prompt ────────────────────────────────────────────
+// `window.prompt` returns null at once inside Tauri's WebView, so anything that asks for a name goes through here.
+type AskReq = { title: string; value: string; ok: string; resolve: (v: string | null) => void };
+let askReq: AskReq | null = null;
+const askSubs = new Set<() => void>();
+export function ask(title: string, value = '', ok = 'OK'): Promise<string | null> {
+  askReq?.resolve(null);
+  return new Promise((resolve) => { askReq = { title, value, ok, resolve }; askSubs.forEach((f) => f()); });
+}
+export function AskHost() {
+  const [, tick] = useState(0);
+  useEffect(() => { const f = () => tick((n) => n + 1); askSubs.add(f); return () => { askSubs.delete(f); }; }, []);
+  const r = askReq;
+  const [v, setV] = useState('');
+  useEffect(() => { setV(r?.value ?? ''); }, [r]);
+  if (!r) return null;
+  const done = (val: string | null) => { askReq = null; r.resolve(val); askSubs.forEach((f) => f()); };
+  return (
+    <Modal title={r.title} width={380} onClose={() => done(null)}>
+      <input className="input" autoFocus value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) done(v); }} />
+      <div className="modal-actions">
+        <button className="btn" onClick={() => done(null)}>Cancelar</button>
+        <button className="btn primary" onClick={() => done(v)}>{r.ok}</button>
+      </div>
+    </Modal>
+  );
+}
